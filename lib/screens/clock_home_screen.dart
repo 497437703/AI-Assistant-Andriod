@@ -16,7 +16,11 @@ import 'package:ai_assistant/services/agenda_store.dart';
 import 'package:ai_assistant/services/wake_bus.dart';
 import 'package:ai_assistant/services/wake_word_service.dart';
 import 'package:ai_assistant/services/weather_client.dart';
+import 'package:ai_assistant/services/home_assistant.dart';
+import 'package:ai_assistant/services/tutor.dart';
+import 'package:ai_assistant/screens/local_tutor_screen.dart';
 import 'package:ai_assistant/utils/audio_util.dart';
+import 'package:ai_assistant/utils/home_command.dart';
 
 /// Full-screen clock for a landscape smart display.
 ///
@@ -59,6 +63,8 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
   WeatherNow? _weather;
   bool _weatherFailed = false;
   List<AgendaEvent> _events = const <AgendaEvent>[];
+  List<HaDevice> _homeDevices = const <HaDevice>[];
+  final HomeAssistantClient _homeClient = HomeAssistantClient();
 
   @override
   void initState() {
@@ -89,6 +95,7 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
     _wake.dispose();
     _wakeBus.dispose();
     _weatherClient.close();
+    _homeClient.close();
     if (AudioUtil.onPlaybackStarted != null) {
       AudioUtil.onPlaybackStarted = null;
     }
@@ -119,6 +126,7 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
     if (mounted) setState(() {});
     await _refreshWeather();
     await _refreshAgenda(requestPermission: false);
+    await _refreshHomeDevices();
     _weatherTimer?.cancel();
     _weatherTimer = Timer.periodic(const Duration(minutes: 30), (_) {
       _refreshWeather();
@@ -316,6 +324,7 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
                 _wake.updatePhrase(phrase, resumeListening: !_voiceSession),
       ),
     );
+    await _refreshHomeDevices();
     if (!mounted || !_engaged || _conversation != null) return;
     final conversation = await _ensureConversation();
     if (!mounted || !_engaged) return;
@@ -399,6 +408,21 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
                   ),
                   onTap: () => Navigator.of(context).pop(_IdleAction.agenda),
                 ),
+                ListTile(
+                  leading: const Icon(
+                    Icons.menu_book_outlined,
+                    color: Color(0xFFE8EAED),
+                  ),
+                  title: const Text(
+                    '家教',
+                    style: TextStyle(color: Color(0xFFE8EAED), fontSize: 18),
+                  ),
+                  subtitle: const Text(
+                    'Dify 或小智，否则查本机文档',
+                    style: TextStyle(color: Color(0xFF9AA0A6)),
+                  ),
+                  onTap: () => Navigator.of(context).pop(_IdleAction.tutor),
+                ),
                 const SizedBox(height: 8),
               ],
             ),
@@ -417,7 +441,77 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
         await _editCity();
       case _IdleAction.agenda:
         await _showAgenda();
+      case _IdleAction.tutor:
+        await _openTutor();
     }
+  }
+
+  Future<void> _refreshHomeDevices() async {
+    if (!ClockHomeScreen.startBackgroundServices) return;
+    final settings = await HomeAssistantSettings.load();
+    if (!settings.isReady) {
+      if (mounted) setState(() => _homeDevices = const []);
+      return;
+    }
+    try {
+      final devices = await _homeClient.listDevices(settings);
+      if (!mounted) return;
+      setState(() => _homeDevices = devices);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _homeDevices = const []);
+    }
+  }
+
+  Future<void> _toggleHomeDevice(HaDevice device) async {
+    final settings = await HomeAssistantSettings.load();
+    if (!settings.isReady) return;
+    final action =
+        device.isOn ? HomeDeviceAction.turnOff : HomeDeviceAction.turnOn;
+    await _homeClient.apply(settings, device, action);
+    await _refreshHomeDevices();
+  }
+
+  Future<void> _openTutor() async {
+    final configs = Provider.of<ConfigProvider>(context, listen: false);
+    final preference = await loadTutorPreference();
+    final target = resolveTutor(
+      preference: preference,
+      difyIds: configs.difyConfigs.map((config) => config.id).toList(),
+      xiaozhiIds: configs.xiaozhiConfigs.map((config) => config.id).toList(),
+    );
+    if (!mounted) return;
+    if (target.source == TutorSource.local || target.configId == null) {
+      await _pushPage(const LocalTutorScreen());
+      return;
+    }
+    final type =
+        target.source == TutorSource.dify
+            ? ConversationType.dify
+            : ConversationType.xiaozhi;
+    final conversations = Provider.of<ConversationProvider>(
+      context,
+      listen: false,
+    );
+    final existing =
+        conversations.conversations
+            .where(
+              (item) =>
+                  item.title == '家教' &&
+                  item.type == type &&
+                  item.configId == target.configId,
+            )
+            .toList();
+    final conversation =
+        existing.isNotEmpty
+            ? existing.first
+            : await conversations.createConversation(
+              title: '家教',
+              type: type,
+              configId: target.configId!,
+            );
+    if (!mounted) return;
+    await _pushPage(ChatScreen(conversation: conversation));
   }
 
   Future<String?> _askText({
@@ -756,6 +850,49 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
               ],
             ),
           ),
+          Positioned(
+            top: 8,
+            right: 16,
+            child: TextButton(
+              onPressed: _openTutor,
+              child: const Text(
+                '家教',
+                style: TextStyle(
+                  fontFamily: 'NotoSansSC',
+                  color: Color(0xFFE8EAED),
+                  fontSize: 18,
+                ),
+              ),
+            ),
+          ),
+          if (_homeDevices.isNotEmpty)
+            Positioned(
+              left: 24,
+              right: 24,
+              bottom: 96,
+              height: 56,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: _homeDevices.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (context, index) {
+                  final device = _homeDevices[index];
+                  final on = device.isOn;
+                  return ActionChip(
+                    backgroundColor:
+                        on ? const Color(0xFF3A3324) : const Color(0xFF1A1E27),
+                    label: Text(
+                      '${device.name}  ${on ? '开' : '关'}',
+                      style: const TextStyle(
+                        fontFamily: 'NotoSansSC',
+                        color: Color(0xFFF4F1EA),
+                      ),
+                    ),
+                    onPressed: () => _toggleHomeDevice(device),
+                  );
+                },
+              ),
+            ),
           Align(
             alignment: const Alignment(0, 0.78),
             child: Text(
@@ -976,7 +1113,7 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
   }
 }
 
-enum _IdleAction { settings, conversations, city, agenda }
+enum _IdleAction { settings, conversations, city, agenda, tutor }
 
 class _LiveClock extends StatefulWidget {
   const _LiveClock({required this.compact});

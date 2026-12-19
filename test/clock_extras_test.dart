@@ -5,6 +5,9 @@ import 'package:ai_assistant/utils/speech_expression.dart';
 import 'package:ai_assistant/utils/voice_language.dart';
 import 'package:ai_assistant/utils/stop_phrase.dart';
 import 'package:ai_assistant/utils/weather_text.dart';
+import 'package:ai_assistant/utils/home_command.dart';
+import 'package:ai_assistant/services/home_assistant.dart';
+import 'package:ai_assistant/services/tutor.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -96,5 +99,84 @@ void main() {
     expect(weatherLabel(61), '小雨');
     expect(weatherLabel(95), '雷雨');
     expect(weatherLabel(1234), '天气');
+  });
+
+  test('short phrases control lights and curtains', () {
+    final lights = parseHomeCommand('开灯');
+    expect(lights?.kind, HomeDeviceKind.light);
+    expect(lights?.action, HomeDeviceAction.turnOn);
+    expect(lights?.name, isNull);
+
+    final named = parseHomeCommand('把客厅的灯关上');
+    expect(named?.name, '客厅');
+    expect(named?.action, HomeDeviceAction.turnOff);
+
+    final curtains = parseHomeCommand('打开窗帘');
+    expect(curtains?.kind, HomeDeviceKind.cover);
+    expect(curtains?.action, HomeDeviceAction.turnOn);
+
+    expect(parseHomeCommand('今天开灯了吗'), isNull);
+
+    final devices = devicesFromStates([
+      {
+        'entity_id': 'light.living',
+        'state': 'off',
+        'attributes': {'friendly_name': '客厅灯'},
+      },
+      {
+        'entity_id': 'cover.bedroom',
+        'state': 'closed',
+        'attributes': {'friendly_name': '卧室窗帘'},
+      },
+      {'entity_id': 'switch.fan', 'state': 'on', 'attributes': {}},
+    ]);
+    expect(devices.map((device) => device.entityId), containsAll([
+      'light.living',
+      'cover.bedroom',
+    ]));
+    expect(devices, hasLength(2));
+    expect(
+      devicesForCommand(devices, named!).map((device) => device.entityId),
+      ['light.living'],
+    );
+  });
+
+  test('tutor uses dify, then xiaozhi, then local documents', () {
+    expect(
+      resolveTutor(
+        preference: 'auto',
+        difyIds: ['d1'],
+        xiaozhiIds: ['x1'],
+      ).source,
+      TutorSource.dify,
+    );
+    expect(
+      resolveTutor(
+        preference: 'auto',
+        difyIds: const [],
+        xiaozhiIds: ['x1'],
+      ).source,
+      TutorSource.xiaozhi,
+    );
+    expect(
+      resolveTutor(
+        preference: 'dify',
+        difyIds: const [],
+        xiaozhiIds: const [],
+      ).source,
+      TutorSource.local,
+    );
+
+    final hits = searchKnowledge('光合作用是什么', [
+      const KnowledgeDoc(
+        id: '1',
+        title: '生物',
+        body: '细胞会呼吸。\n光合作用把光变成养分。',
+      ),
+    ]);
+    expect(hits.single.excerpt, contains('光合作用'));
+    expect(searchKnowledge('火星殖民', hits.isEmpty ? [] : [
+      const KnowledgeDoc(id: '1', title: '生物', body: '光合作用把光变成养分。'),
+    ]), isEmpty);
   });
 }

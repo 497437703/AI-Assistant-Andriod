@@ -12,6 +12,10 @@
 > 设置 → 通用 → 说话语言可以选择普通话（`zh-CN`）或 Standard English（`en-US`）。本机不合成语音，只在连接小智时把 `language` 放进 hello。服务器认这个字段才会换语言；不认的话，播放的仍是服务器原来的音色。
 >
 > 设置 → AI模型 里可以添加 Dify、MiniMax、ChatGPT、豆包和 Gemini。ChatGPT、豆包、Gemini 的文字对话由本机直接请求各自的 OpenAI 兼容 `chat/completions`（默认分别是 `api.openai.com`、火山方舟 `ark.cn-beijing.volces.com`、Google `generativelanguage.googleapis.com`），不经过小智。豆包的模型填推理接入点 ID。时钟上的语音仍走小智。
+>
+> 设置 → 通用 → 家居填写 Home Assistant 地址和长期访问令牌。时钟列出 `light` 和 `cover`，点按或说「开灯」「关灯」「打开窗帘」「关闭窗帘」时走官方 `/api/services`。不扫描局域网。
+>
+> 时钟上的「家教」优先打开已有的 Dify 或小智。都没有时，用本机知识文档目录，只摘录原文。
 
 <h1 align="center">小智 AI 助手 · 全端客户端</h1>
 

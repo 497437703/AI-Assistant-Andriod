@@ -22,6 +22,8 @@ import 'package:ai_assistant/screens/voice_call_screen.dart';
 import 'package:ai_assistant/services/wake_bus.dart';
 import 'package:ai_assistant/utils/audio_util.dart';
 import 'package:ai_assistant/utils/stop_phrase.dart';
+import 'package:ai_assistant/utils/home_command.dart';
+import 'package:ai_assistant/services/home_assistant.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:async';
@@ -309,11 +311,48 @@ class _ChatScreenState extends State<ChatScreen> {
         if (_sessionOpen && isConversationStopPhrase(content)) {
           _endConversationSession();
         }
+        final command = parseHomeCommand(content);
+        if (command != null) {
+          unawaited(_runHomeCommand(command));
+        }
       }
     } else if (event.type == XiaozhiServiceEventType.connected ||
         event.type == XiaozhiServiceEventType.disconnected) {
       // 当连接状态发生变化时，更新UI
       setState(() {});
+    }
+  }
+
+  Future<void> _runHomeCommand(HomeCommand command) async {
+    final settings = await HomeAssistantSettings.load();
+    if (!mounted) return;
+    if (!settings.isReady) {
+      _showCustomSnackbar('还没有 Home Assistant 地址');
+      return;
+    }
+    final client = HomeAssistantClient();
+    try {
+      final devices = devicesForCommand(
+        await client.listDevices(settings),
+        command,
+      );
+      if (!mounted) return;
+      if (devices.isEmpty) {
+        _showCustomSnackbar('没有找到对应的灯或窗帘');
+        return;
+      }
+      for (final device in devices) {
+        await client.apply(settings, device, command.action);
+      }
+      if (!mounted) return;
+      _showCustomSnackbar(
+        command.action == HomeDeviceAction.turnOn ? '已打开' : '已关闭',
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _showCustomSnackbar('家居控制失败');
+    } finally {
+      client.close();
     }
   }
 

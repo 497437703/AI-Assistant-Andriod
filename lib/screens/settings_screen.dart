@@ -10,6 +10,8 @@ import 'package:ai_assistant/models/http_model_config.dart';
 import 'package:ai_assistant/widgets/settings_section.dart';
 import 'package:ai_assistant/widgets/wake_word_tile.dart';
 import 'package:ai_assistant/widgets/voice_language_tile.dart';
+import 'package:ai_assistant/widgets/home_assistant_tile.dart';
+import 'package:ai_assistant/widgets/tutor_settings_tile.dart';
 import 'package:ai_assistant/services/dify_service.dart';
 
 // 引入main.dart中定义的常量
@@ -211,6 +213,18 @@ class _SettingsScreenState extends State<SettingsScreen>
               subtitle:
                   '可选普通话或 Standard English。本机不合成声音，只在连接小智时把 language 放进 hello：普通话是 zh-CN，英语是 en-US。服务器认这个字段才会换语言；不认的话，仍用服务器原来的音色。',
               child: const VoiceLanguageTile(),
+            ),
+            _buildCard(
+              title: '家居',
+              subtitle:
+                  '填写 Home Assistant 的地址和长期访问令牌。时钟上会列出灯和窗帘，点一下就调用官方接口 /api/services。本机不扫描局域网。小智如果已经把「开灯」「关灯」「打开窗帘」「关闭窗帘」识别成文字，也会走同一接口。时钟上的语音对话本身仍走小智。',
+              child: const HomeAssistantTile(),
+            ),
+            _buildCard(
+              title: '家教',
+              subtitle:
+                  '时钟上的「家教」优先打开已有的 Dify（知识库工作流）或小智。两边都没有时，用本机知识文档，只摘录原文，不另接模型。',
+              child: const TutorSettingsTile(),
             ),
             _buildCard(
               title: '外观',
