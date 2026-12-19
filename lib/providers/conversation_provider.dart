@@ -14,8 +14,10 @@ class ConversationProvider extends ChangeNotifier {
   // 保存最后删除的会话及其消息，用于撤销删除
   Conversation? _lastDeletedConversation;
   List<Message>? _lastDeletedMessages;
+  bool _isLoaded = false;
 
   List<Conversation> get conversations => _conversations;
+  bool get isLoaded => _isLoaded;
   List<Conversation> get pinnedConversations =>
       _conversations.where((conv) => conv.isPinned).toList();
   List<Conversation> get unpinnedConversations =>
@@ -74,6 +76,7 @@ class ConversationProvider extends ChangeNotifier {
       }
     }
 
+    _isLoaded = true;
     notifyListeners();
   }
 

@@ -17,6 +17,9 @@
 -keep class androidx.** { *; }
 -keep class com.google.android.material.** { *; }
 
+# Flutter 的 Play 分包类只在上架 Play 的动态模块里用到。这台设备不走 Play。
+-dontwarn com.google.android.play.core.**
+
 # 移除debug日志
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);

@@ -26,6 +26,11 @@ android {
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 24
         targetSdk = flutter.targetSdkVersion
+        // 公开记录里的 10 寸联想智能屏是 32 位 ARM，装不上纯 arm64 包。
+        // 同时打进 arm64，64 位机器也能装。不带 x86_64，减小体积。
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+        }
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }

@@ -108,6 +108,12 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # Noto Sans CJK SC (SIL OFL). Android Things 调试固件不一定带中文字体。
+  fonts:
+    - family: NotoSansSC
+      fonts:
+        - asset: assets/fonts/NotoSansCJKsc-Regular.otf
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

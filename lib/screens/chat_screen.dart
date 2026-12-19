@@ -24,7 +24,19 @@ import 'package:path_provider/path_provider.dart';
 class ChatScreen extends StatefulWidget {
   final Conversation conversation;
 
-  const ChatScreen({super.key, required this.conversation});
+  /// Dark, chrome-free layout used by the smart-display clock.
+  /// Hold-to-talk still calls the same XiaozhiService methods.
+  final bool kioskMode;
+  final VoidCallback? onUserActivity;
+  final ValueChanged<bool>? onRecordingChanged;
+
+  const ChatScreen({
+    super.key,
+    required this.conversation,
+    this.kioskMode = false,
+    this.onUserActivity,
+    this.onRecordingChanged,
+  });
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -52,34 +64,39 @@ class _ChatScreenState extends State<ChatScreen> {
   double _maxWaveHeight = 30.0;
   final Random _random = Random();
 
+  SystemUiOverlayStyle get _overlayStyle =>
+      widget.kioskMode
+          ? const SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: Brightness.light,
+            statusBarBrightness: Brightness.dark,
+            systemNavigationBarColor: Colors.transparent,
+            systemNavigationBarIconBrightness: Brightness.light,
+            systemNavigationBarDividerColor: Colors.transparent,
+          )
+          : const SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: Brightness.dark,
+            statusBarBrightness: Brightness.light,
+            systemNavigationBarColor: Colors.transparent,
+            systemNavigationBarIconBrightness: Brightness.dark,
+            systemNavigationBarDividerColor: Colors.transparent,
+          );
+
+  void _emitRecording(bool recording) {
+    widget.onRecordingChanged?.call(recording);
+  }
+
   @override
   void initState() {
     super.initState();
 
-    // 设置状态栏为透明并使图标为黑色
-    SystemChrome.setSystemUIOverlayStyle(
-      const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.dark,
-        statusBarBrightness: Brightness.light,
-        systemNavigationBarColor: Colors.transparent,
-        systemNavigationBarIconBrightness: Brightness.dark,
-        systemNavigationBarDividerColor: Colors.transparent,
-      ),
-    );
+    // 设置状态栏为透明。时钟界面用浅色图标，普通会话保持深色图标。
+    SystemChrome.setSystemUIOverlayStyle(_overlayStyle);
 
     // 在帧绘制后再次设置系统UI样式，避免被覆盖
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      SystemChrome.setSystemUIOverlayStyle(
-        const SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: Brightness.dark,
-          statusBarBrightness: Brightness.light,
-          systemNavigationBarColor: Colors.transparent,
-          systemNavigationBarIconBrightness: Brightness.dark,
-          systemNavigationBarDividerColor: Colors.transparent,
-        ),
-      );
+      SystemChrome.setSystemUIOverlayStyle(_overlayStyle);
 
       Provider.of<ConversationProvider>(
         context,
@@ -202,6 +219,11 @@ class _ChatScreenState extends State<ChatScreen> {
   void _handleXiaozhiMessage(XiaozhiServiceEvent event) {
     if (!mounted) return;
 
+    if (event.type == XiaozhiServiceEventType.textMessage ||
+        event.type == XiaozhiServiceEventType.userMessage) {
+      widget.onUserActivity?.call();
+    }
+
     final conversationProvider = Provider.of<ConversationProvider>(
       context,
       listen: false,
@@ -298,241 +320,259 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     // 确保状态栏设置正确
-    SystemChrome.setSystemUIOverlayStyle(
-      const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.dark,
-        statusBarBrightness: Brightness.light,
-        systemNavigationBarColor: Colors.transparent,
-        systemNavigationBarIconBrightness: Brightness.dark,
-        systemNavigationBarDividerColor: Colors.transparent,
-      ),
-    );
+    SystemChrome.setSystemUIOverlayStyle(_overlayStyle);
 
     return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 1,
-        toolbarHeight: 70,
-        systemOverlayStyle: const SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: Brightness.dark,
-          statusBarBrightness: Brightness.light,
-        ),
-        actions: [
-          if (widget.conversation.type == ConversationType.dify ||
-              widget.conversation.type == ConversationType.minimax)
-            IconButton(
-              icon: const Icon(Icons.refresh, color: Colors.black, size: 24),
-              tooltip: '开始新对话',
-              onPressed: _resetConversation,
-            ),
-          if (widget.conversation.type == ConversationType.xiaozhi)
-            Container(
-              margin: const EdgeInsets.only(right: 12),
-              decoration: BoxDecoration(
-                color: Colors.transparent,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Material(
-                color: Colors.transparent,
-                borderRadius: BorderRadius.circular(12),
-                child: InkWell(
-                  onTap: _navigateToVoiceCall,
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade300,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(Icons.phone, color: Colors.black, size: 16),
-                    ),
-                  ),
+      backgroundColor:
+          widget.kioskMode ? const Color(0xFF0E1116) : Colors.white,
+      appBar:
+          widget.kioskMode
+              ? null
+              : AppBar(
+                backgroundColor: Colors.white,
+                elevation: 1,
+                toolbarHeight: 70,
+                systemOverlayStyle: const SystemUiOverlayStyle(
+                  statusBarColor: Colors.transparent,
+                  statusBarIconBrightness: Brightness.dark,
+                  statusBarBrightness: Brightness.light,
                 ),
-              ),
-            ),
-        ],
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.black, size: 26),
-          onPressed: () {
-            // 返回前停止播放
-            if (_xiaozhiService != null) {
-              _xiaozhiService!.stopPlayback();
-            }
-            Navigator.of(context).pop();
-          },
-        ),
-        title:
-            widget.conversation.type == ConversationType.xiaozhi
-                ? Row(
-                  children: [
+                actions: [
+                  if (widget.conversation.type == ConversationType.dify ||
+                      widget.conversation.type == ConversationType.minimax)
+                    IconButton(
+                      icon: const Icon(
+                        Icons.refresh,
+                        color: Colors.black,
+                        size: 24,
+                      ),
+                      tooltip: '开始新对话',
+                      onPressed: _resetConversation,
+                    ),
+                  if (widget.conversation.type == ConversationType.xiaozhi)
                     Container(
+                      margin: const EdgeInsets.only(right: 12),
                       decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.grey.withOpacity(0.3),
-                            blurRadius: 8,
-                            spreadRadius: 0,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
+                        color: Colors.transparent,
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      child: CircleAvatar(
-                        radius: 20,
-                        backgroundColor: Colors.grey.shade700,
-                        child: const Icon(
-                          Icons.mic,
-                          color: Colors.white,
-                          size: 22,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.conversation.title,
-                          style: const TextStyle(
-                            color: Colors.black,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 18,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.grey.shade200,
-                            borderRadius: BorderRadius.circular(10),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withOpacity(0.03),
-                                blurRadius: 1,
-                                spreadRadius: 0,
-                                offset: const Offset(0, 1),
-                              ),
-                            ],
-                          ),
-                          child: const Text(
-                            '语音',
-                            style: TextStyle(color: Colors.grey, fontSize: 12),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                )
-                : Consumer<ConfigProvider>(
-                  builder: (context, configProvider, child) {
-                    final String? configId = widget.conversation.configId;
-                    String configName = widget.conversation.title;
-                    final bool isMinimax =
-                        widget.conversation.type == ConversationType.minimax;
-                    final MaterialColor themeColor =
-                        isMinimax ? Colors.teal : Colors.blue;
-
-                    // 查找此会话对应的配置
-                    if (configId != null && configId.isNotEmpty) {
-                      if (isMinimax) {
-                        final minimaxConfig =
-                            configProvider.minimaxConfigs
-                                .where((config) => config.id == configId)
-                                .firstOrNull;
-                        if (minimaxConfig != null) {
-                          configName = minimaxConfig.name;
-                        }
-                      } else {
-                        final difyConfig =
-                            configProvider.difyConfigs
-                                .where((config) => config.id == configId)
-                                .firstOrNull;
-                        if (difyConfig != null) {
-                          configName = difyConfig.name;
-                        }
-                      }
-                    }
-
-                    return Row(
-                      children: [
-                        Container(
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(
-                                color: themeColor.withOpacity(0.3),
-                                blurRadius: 8,
-                                spreadRadius: 0,
-                                offset: const Offset(0, 3),
-                              ),
-                            ],
-                          ),
-                          child: CircleAvatar(
-                            radius: 20,
-                            backgroundColor: themeColor.shade400,
-                            child: Icon(
-                              isMinimax
-                                  ? Icons.auto_awesome
-                                  : Icons.chat_bubble_outline,
-                              color: Colors.white,
-                              size: 20,
+                      child: Material(
+                        color: Colors.transparent,
+                        borderRadius: BorderRadius.circular(12),
+                        child: InkWell(
+                          onTap: _navigateToVoiceCall,
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              configName,
-                              style: const TextStyle(
-                                color: Colors.black,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 18,
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
                               decoration: BoxDecoration(
-                                color: themeColor.shade50,
-                                borderRadius: BorderRadius.circular(10),
+                                color: Colors.grey.shade300,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Icon(
+                                Icons.phone,
+                                color: Colors.black,
+                                size: 16,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+                leading: IconButton(
+                  icon: const Icon(
+                    Icons.arrow_back,
+                    color: Colors.black,
+                    size: 26,
+                  ),
+                  onPressed: () {
+                    // 返回前停止播放
+                    if (_xiaozhiService != null) {
+                      _xiaozhiService!.stopPlayback();
+                    }
+                    Navigator.of(context).pop();
+                  },
+                ),
+                title:
+                    widget.conversation.type == ConversationType.xiaozhi
+                        ? Row(
+                          children: [
+                            Container(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
                                 boxShadow: [
                                   BoxShadow(
-                                    color: Colors.black.withOpacity(0.03),
-                                    blurRadius: 1,
+                                    color: Colors.grey.withOpacity(0.3),
+                                    blurRadius: 8,
                                     spreadRadius: 0,
-                                    offset: const Offset(0, 1),
+                                    offset: const Offset(0, 3),
                                   ),
                                 ],
                               ),
-                              child: Text(
-                                isMinimax ? 'MiniMax' : '文本',
-                                style: TextStyle(
-                                  color: themeColor,
-                                  fontSize: 12,
+                              child: CircleAvatar(
+                                radius: 20,
+                                backgroundColor: Colors.grey.shade700,
+                                child: const Icon(
+                                  Icons.mic,
+                                  color: Colors.white,
+                                  size: 22,
                                 ),
                               ),
                             ),
+                            const SizedBox(width: 12),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  widget.conversation.title,
+                                  style: const TextStyle(
+                                    color: Colors.black,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 18,
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.grey.shade200,
+                                    borderRadius: BorderRadius.circular(10),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withOpacity(0.03),
+                                        blurRadius: 1,
+                                        spreadRadius: 0,
+                                        offset: const Offset(0, 1),
+                                      ),
+                                    ],
+                                  ),
+                                  child: const Text(
+                                    '语音',
+                                    style: TextStyle(
+                                      color: Colors.grey,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ],
+                        )
+                        : Consumer<ConfigProvider>(
+                          builder: (context, configProvider, child) {
+                            final String? configId =
+                                widget.conversation.configId;
+                            String configName = widget.conversation.title;
+                            final bool isMinimax =
+                                widget.conversation.type ==
+                                ConversationType.minimax;
+                            final MaterialColor themeColor =
+                                isMinimax ? Colors.teal : Colors.blue;
+
+                            // 查找此会话对应的配置
+                            if (configId != null && configId.isNotEmpty) {
+                              if (isMinimax) {
+                                final minimaxConfig =
+                                    configProvider.minimaxConfigs
+                                        .where(
+                                          (config) => config.id == configId,
+                                        )
+                                        .firstOrNull;
+                                if (minimaxConfig != null) {
+                                  configName = minimaxConfig.name;
+                                }
+                              } else {
+                                final difyConfig =
+                                    configProvider.difyConfigs
+                                        .where(
+                                          (config) => config.id == configId,
+                                        )
+                                        .firstOrNull;
+                                if (difyConfig != null) {
+                                  configName = difyConfig.name;
+                                }
+                              }
+                            }
+
+                            return Row(
+                              children: [
+                                Container(
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: themeColor.withOpacity(0.3),
+                                        blurRadius: 8,
+                                        spreadRadius: 0,
+                                        offset: const Offset(0, 3),
+                                      ),
+                                    ],
+                                  ),
+                                  child: CircleAvatar(
+                                    radius: 20,
+                                    backgroundColor: themeColor.shade400,
+                                    child: Icon(
+                                      isMinimax
+                                          ? Icons.auto_awesome
+                                          : Icons.chat_bubble_outline,
+                                      color: Colors.white,
+                                      size: 20,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      configName,
+                                      style: const TextStyle(
+                                        color: Colors.black,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 18,
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: themeColor.shade50,
+                                        borderRadius: BorderRadius.circular(10),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: Colors.black.withOpacity(
+                                              0.03,
+                                            ),
+                                            blurRadius: 1,
+                                            spreadRadius: 0,
+                                            offset: const Offset(0, 1),
+                                          ),
+                                        ],
+                                      ),
+                                      child: Text(
+                                        isMinimax ? 'MiniMax' : '文本',
+                                        style: TextStyle(
+                                          color: themeColor,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            );
+                          },
                         ),
-                      ],
-                    );
-                  },
-                ),
-      ),
+              ),
       body: Column(
         children: [
           if (widget.conversation.type == ConversationType.xiaozhi)
@@ -545,6 +585,39 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _buildXiaozhiInfo() {
+    final bool isConnected = _xiaozhiService?.isConnected ?? false;
+    if (widget.kioskMode) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+        child: Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color:
+                    isConnected
+                        ? const Color(0xFF81C995)
+                        : const Color(0xFFE57373),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              isConnected ? '已连接' : '未连接',
+              style: TextStyle(
+                fontSize: 15,
+                color:
+                    isConnected
+                        ? const Color(0xFF81C995)
+                        : const Color(0xFFE57373),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     final configProvider = Provider.of<ConfigProvider>(context);
     final xiaozhiConfig = configProvider.xiaozhiConfigs.firstWhere(
       (config) => config.id == widget.conversation.configId,
@@ -557,8 +630,6 @@ class _ChatScreenState extends State<ChatScreen> {
             token: '',
           ),
     );
-
-    final bool isConnected = _xiaozhiService?.isConnected ?? false;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -677,8 +748,14 @@ class _ChatScreenState extends State<ChatScreen> {
         if (messages.isEmpty) {
           return Center(
             child: Text(
-              '开始新对话',
-              style: TextStyle(color: Colors.grey.shade400, fontSize: 16),
+              widget.kioskMode ? '按住下方按钮说话' : '开始新对话',
+              style: TextStyle(
+                color:
+                    widget.kioskMode
+                        ? const Color(0xFF8B919A)
+                        : Colors.grey.shade400,
+                fontSize: widget.kioskMode ? 20 : 16,
+              ),
             ),
           );
         }
@@ -704,6 +781,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
                 isThinking: true,
                 conversationType: widget.conversation.type,
+                onDark: widget.kioskMode,
               );
             }
 
@@ -715,6 +793,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 key: ValueKey(message.id),
                 message: message,
                 conversationType: widget.conversation.type,
+                onDark: widget.kioskMode,
               ),
             );
           },
@@ -737,10 +816,11 @@ class _ChatScreenState extends State<ChatScreen> {
 
   // 文本输入区域
   Widget _buildTextInputArea(bool hasText) {
+    final bool kiosk = widget.kioskMode;
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: kiosk ? const Color(0xFF0E1116) : Colors.white,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.08),
@@ -764,7 +844,7 @@ class _ChatScreenState extends State<ChatScreen> {
               maxWidth: MediaQuery.of(context).size.width * 0.85,
             ),
             decoration: BoxDecoration(
-              color: const Color(0xFFF5F7F9),
+              color: kiosk ? const Color(0xFF232833) : const Color(0xFFF5F7F9),
               borderRadius: BorderRadius.circular(24),
               boxShadow: [
                 BoxShadow(
@@ -786,20 +866,26 @@ class _ChatScreenState extends State<ChatScreen> {
                 Expanded(
                   child: TextField(
                     controller: _textController,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       hintText: '输入消息...',
                       hintStyle: TextStyle(
-                        color: Color(0xFF9CA3AF),
+                        color:
+                            kiosk
+                                ? const Color(0xFF8B919A)
+                                : const Color(0xFF9CA3AF),
                         fontSize: 16,
                       ),
                       border: InputBorder.none,
-                      contentPadding: EdgeInsets.symmetric(
+                      contentPadding: const EdgeInsets.symmetric(
                         horizontal: 20,
                         vertical: 14,
                       ),
                     ),
-                    style: const TextStyle(
-                      color: Color(0xFF1F2937),
+                    style: TextStyle(
+                      color:
+                          kiosk
+                              ? const Color(0xFFE8EAED)
+                              : const Color(0xFF1F2937),
                       fontSize: 16,
                     ),
                     maxLines: 1,
@@ -849,10 +935,11 @@ class _ChatScreenState extends State<ChatScreen> {
 
   // 语音输入区域
   Widget _buildVoiceInputArea() {
+    final bool kiosk = widget.kioskMode;
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: kiosk ? const Color(0xFF0E1116) : Colors.white,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.08),
@@ -879,6 +966,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   _isCancelling = false;
                   _startDragY = details.globalPosition.dy;
                 });
+                _emitRecording(true);
                 _startRecording();
                 _startWaveAnimation();
               },
@@ -909,6 +997,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 setState(() {
                   _isRecording = false;
                 });
+                _emitRecording(false);
 
                 _stopWaveAnimation();
 
@@ -921,14 +1010,20 @@ class _ChatScreenState extends State<ChatScreen> {
                 }
               },
               child: Container(
-                height: 54,
+                height: kiosk ? 84 : 54,
                 decoration: BoxDecoration(
                   color:
                       _isRecording
                           ? _isCancelling
-                              ? Colors.red.shade50
-                              : Colors.blue.shade50
-                          : const Color(0xFFF5F7F9),
+                              ? (kiosk
+                                  ? const Color(0xFF5C2B2B)
+                                  : Colors.red.shade50)
+                              : (kiosk
+                                  ? const Color(0xFF243044)
+                                  : Colors.blue.shade50)
+                          : (kiosk
+                              ? const Color(0xFF232833)
+                              : const Color(0xFFF5F7F9)),
                   borderRadius: BorderRadius.circular(24),
                   boxShadow: [
                     BoxShadow(
@@ -958,10 +1053,16 @@ class _ChatScreenState extends State<ChatScreen> {
                           color:
                               _isRecording
                                   ? _isCancelling
-                                      ? Colors.red
-                                      : Colors.blue.shade700
-                                  : const Color.fromARGB(255, 9, 9, 9),
-                          fontSize: 16,
+                                      ? (kiosk
+                                          ? const Color(0xFFFFB4AB)
+                                          : Colors.red)
+                                      : (kiosk
+                                          ? const Color(0xFFD2E3FC)
+                                          : Colors.blue.shade700)
+                                  : (kiosk
+                                      ? const Color(0xFFE8EAED)
+                                      : const Color.fromARGB(255, 9, 9, 9)),
+                          fontSize: kiosk ? 22 : 16,
                           fontWeight:
                               _isRecording
                                   ? FontWeight.w500
@@ -978,7 +1079,7 @@ class _ChatScreenState extends State<ChatScreen> {
           // 键盘按钮 (切换回文本模式)
           Container(
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: kiosk ? const Color(0xFF232833) : Colors.white,
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
@@ -1012,12 +1113,14 @@ class _ChatScreenState extends State<ChatScreen> {
                     _isRecording = false;
                     _isCancelling = false;
                   });
+                  _emitRecording(false);
                 },
                 child: Padding(
                   padding: const EdgeInsets.all(12.0),
                   child: Icon(
                     Icons.keyboard,
-                    color: Colors.grey.shade700,
+                    color:
+                        kiosk ? const Color(0xFFC4C7CE) : Colors.grey.shade700,
                     size: 22,
                   ),
                 ),
@@ -1068,6 +1171,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _isRecording = false;
         _isVoiceInputMode = false;
       });
+      _emitRecording(false);
     }
   }
 
@@ -1080,6 +1184,7 @@ class _ChatScreenState extends State<ChatScreen> {
         // 不要立即关闭语音输入模式，让用户可以看到识别结果
         // _isVoiceInputMode = false;
       });
+      _emitRecording(false);
 
       // 震动反馈
       HapticFeedback.mediumImpact();
@@ -1109,6 +1214,7 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() {
         _isRecording = false;
       });
+      _emitRecording(false);
 
       // 震动反馈
       HapticFeedback.heavyImpact();

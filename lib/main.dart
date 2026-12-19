@@ -5,7 +5,7 @@ import 'package:timeago/timeago.dart' as timeago;
 import 'package:ai_assistant/providers/theme_provider.dart';
 import 'package:ai_assistant/providers/config_provider.dart';
 import 'package:ai_assistant/providers/conversation_provider.dart';
-import 'package:ai_assistant/screens/home_screen.dart';
+import 'package:ai_assistant/screens/clock_home_screen.dart';
 import 'package:ai_assistant/screens/settings_screen.dart';
 import 'package:ai_assistant/screens/test_screen.dart';
 import 'package:ai_assistant/utils/app_theme.dart';
@@ -23,6 +23,12 @@ const bool enableDebugTools = true;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // 10 寸横屏智能屏：锁定横屏，并使用全屏深色界面。
+  await SystemChrome.setPreferredOrientations(const [
+    DeviceOrientation.landscapeLeft,
+    DeviceOrientation.landscapeRight,
+  ]);
 
   // 设置全局沉浸式导航栏
   await _setupSystemUI();
@@ -118,17 +124,17 @@ Future<void> _setupSystemUI() async {
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.dark,
-      statusBarBrightness: Brightness.light,
+      statusBarIconBrightness: Brightness.light,
+      statusBarBrightness: Brightness.dark,
       systemNavigationBarColor: Colors.transparent,
-      systemNavigationBarIconBrightness: Brightness.dark,
+      systemNavigationBarIconBrightness: Brightness.light,
       systemNavigationBarDividerColor: Colors.transparent,
     ),
   );
 
   if (Platform.isAndroid) {
-    // 启用边缘到边缘显示模式，实现真正的全面屏效果
-    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    // 智能屏全屏时钟。Android 8.1 支持 immersiveSticky。
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   } else if (Platform.isIOS) {
     // iOS上设置为全屏显示但保留状态栏
     await SystemChrome.setEnabledSystemUIMode(
@@ -151,7 +157,7 @@ class MyApp extends StatelessWidget {
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: themeProvider.themeMode,
-      home: const HomeScreen(),
+      home: const ClockHomeScreen(),
       routes: {
         // 添加测试界面路由
         '/test': (context) => const TestScreen(),

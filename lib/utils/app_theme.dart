@@ -13,6 +13,7 @@ class AppTheme {
 
   // Light theme
   static final ThemeData lightTheme = ThemeData(
+    fontFamily: 'NotoSansSC',
     brightness: Brightness.light,
     primaryColor: primaryColor,
     colorScheme: const ColorScheme.light(
@@ -88,6 +89,7 @@ class AppTheme {
 
   // Dark theme (可以稍后完善)
   static final ThemeData darkTheme = ThemeData(
+    fontFamily: 'NotoSansSC',
     brightness: Brightness.dark,
     // 后续可以添加深色主题的具体样式
     appBarTheme: const AppBarTheme(

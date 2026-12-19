@@ -11,12 +11,14 @@ class MessageBubble extends StatelessWidget {
   final Message message;
   final bool isThinking;
   final ConversationType? conversationType;
+  final bool onDark;
 
   const MessageBubble({
     super.key,
     required this.message,
     this.isThinking = false,
     this.conversationType,
+    this.onDark = false,
   });
 
   @override
@@ -53,11 +55,21 @@ class MessageBubble extends StatelessWidget {
                             vertical: 12,
                           ),
                   decoration: BoxDecoration(
-                    color: isUser ? const Color(0xFF4B5563) : Colors.white,
+                    color:
+                        isUser
+                            ? (onDark
+                                ? const Color(0xFF3D4F66)
+                                : const Color(0xFF4B5563))
+                            : (onDark ? const Color(0xFF1C212B) : Colors.white),
                     borderRadius: BorderRadius.circular(12),
                     border:
                         !isUser
-                            ? Border.all(color: Colors.grey.shade200)
+                            ? Border.all(
+                              color:
+                                  onDark
+                                      ? const Color(0xFF2A3140)
+                                      : Colors.grey.shade200,
+                            )
                             : null,
                   ),
                   // 检查是否为图片消息
@@ -69,8 +81,13 @@ class MessageBubble extends StatelessWidget {
                           : Text(
                             message.content,
                             style: TextStyle(
-                              color: isUser ? Colors.white : Colors.black87,
-                              fontSize: 15,
+                              color:
+                                  isUser
+                                      ? Colors.white
+                                      : (onDark
+                                          ? const Color(0xFFE8EAED)
+                                          : Colors.black87),
+                              fontSize: onDark ? 18 : 15,
                               // 添加高性能的文本渲染选项
                               height: 1.3,
                               leadingDistribution: TextLeadingDistribution.even,
@@ -107,15 +124,20 @@ class MessageBubble extends StatelessWidget {
           isMinimax
               ? Colors.teal.shade400
               : isDify
-                  ? Colors.blue.shade400
-                  : Colors.grey.shade700,
+              ? Colors.blue.shade400
+              : Colors.grey.shade700,
       child: Icon(
         isMinimax
             ? Icons.auto_awesome
             : isDify
-                ? Icons.chat_bubble_outline
-                : Icons.mic,
-        size: isMinimax ? 16 : isDify ? 16 : 18,
+            ? Icons.chat_bubble_outline
+            : Icons.mic,
+        size:
+            isMinimax
+                ? 16
+                : isDify
+                ? 16
+                : 18,
         color: Colors.white,
       ),
     );
@@ -135,7 +157,10 @@ class MessageBubble extends StatelessWidget {
   Widget _buildPulsatingDot(BuildContext context, int index) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 2),
-      child: _ThinkingDot(index: index, color: Colors.grey.shade600),
+      child: _ThinkingDot(
+        index: index,
+        color: onDark ? const Color(0xFFC4C7CE) : Colors.grey.shade600,
+      ),
     );
   }
 
@@ -151,12 +176,15 @@ class MessageBubble extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           decoration: BoxDecoration(
-            color: Colors.grey.shade100,
+            color: onDark ? const Color(0xFF23262E) : Colors.grey.shade100,
             borderRadius: BorderRadius.circular(16),
           ),
           child: Text(
             message.content,
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            style: TextStyle(
+              fontSize: onDark ? 14 : 12,
+              color: onDark ? const Color(0xFFC4C7CE) : Colors.grey.shade600,
+            ),
           ),
         ),
       ),
