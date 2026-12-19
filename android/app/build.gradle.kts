@@ -35,6 +35,16 @@ android {
         versionName = flutter.versionName
     }
 
+    // Flutter 3.29 ships libflutter.so aligned to 64KB and leaves
+    // extractNativeLibs=false. Android 8.1 then maps that library straight
+    // out of the APK and aborts on launch ("屡次停止运行"). Extract the
+    // libraries onto disk instead.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.

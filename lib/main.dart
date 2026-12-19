@@ -11,11 +11,8 @@ import 'package:ai_assistant/screens/test_screen.dart';
 import 'package:ai_assistant/utils/app_theme.dart';
 import 'package:opus_flutter/opus_flutter.dart' as opus_flutter;
 import 'package:opus_dart/opus_dart.dart';
-import 'package:permission_handler/permission_handler.dart';
-import 'package:flutter/foundation.dart';
 import 'dart:io';
 import 'dart:ui';
-import 'package:ai_assistant/utils/audio_util.dart';
 import 'package:ai_assistant/services/voice_preference.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
 
@@ -53,12 +50,9 @@ void main() async {
         100 * 1024 * 1024; // 100 MB
   }
 
-  // 请求录音和存储权限
-  await [
-    Permission.microphone,
-    Permission.storage,
-    if (Platform.isAndroid) Permission.bluetoothConnect,
-  ].request();
+  // 麦克风和播放器留到时钟画出来之后再打开。在 runApp 之前申请
+  // 蓝牙或存储权限时，Android 8.1 上 Activity 还没挂上，插件会抛错，
+  // 发布包里这会直接把进程打掉。
 
   // 添加中文本地化支持
   timeago.setLocaleMessages('zh', timeago.ZhMessages());
@@ -95,17 +89,14 @@ void main() async {
     print('Opus初始化失败: $e');
   }
 
-  // 初始化录音和播放器
-  try {
-    await AudioUtil.initRecorder();
-    await AudioUtil.initPlayer();
-    print('音频系统初始化成功');
-  } catch (e) {
-    print('音频系统初始化失败: $e');
-  }
-
   // 连接小智之前读出说话语言，hello 里才会带上。
-  await VoicePreference.load();
+  // 播放器不在这里打开：flutter_pcm_player 会立刻建 AudioTrack，
+  // 这台屏的采样率不接受时，未捕获的 Java 异常会在启动时杀掉进程。
+  try {
+    await VoicePreference.load();
+  } catch (e) {
+    print('读取说话语言失败: $e');
+  }
 
   // 初始化配置管理
   final configProvider = ConfigProvider();

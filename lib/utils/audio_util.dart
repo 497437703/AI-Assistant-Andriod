@@ -64,15 +64,12 @@ class AudioUtil {
 
     // 更积极地请求所有可能需要的权限
     if (Platform.isAndroid) {
-      print('$TAG: 请求Android所需的所有权限');
+      print('$TAG: 请求麦克风权限');
+      // 不申请 manageExternalStorage / 蓝牙。Android 8.1 没有这些运行时权限，
+      // 和麦克风捆在同一次申请里会让启动对话框直接把应用杀掉。
       Map<Permission, PermissionStatus> statuses =
           await [
             Permission.microphone,
-            Permission.storage,
-            Permission.manageExternalStorage,
-            Permission.bluetooth,
-            Permission.bluetoothConnect,
-            Permission.bluetoothScan,
           ].request();
 
       print('$TAG: 权限状态:');
