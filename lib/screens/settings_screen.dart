@@ -24,7 +24,7 @@ class SettingsScreen extends StatefulWidget {
   /// Updates the running clock when the wake phrase changes.
   final Future<String?> Function(String phrase)? onWakePhraseSaved;
 
-  /// 0 通用, 1 Dify, 2 AI模型, 3 小智.
+  /// 0 通用, 1 AI模型, 2 小智.
   final int initialTab;
 
   @override
@@ -54,10 +54,10 @@ class _SettingsScreenState extends State<SettingsScreen>
     _configProvider = configProvider;
 
     // 初始化选项卡控制器
-    final initial = widget.initialTab.clamp(0, 3).toInt();
+    final initial = widget.initialTab.clamp(0, 2).toInt();
     _currentTabIndex = initial;
     _tabController = TabController(
-      length: 4,
+      length: 3,
       vsync: this,
       initialIndex: initial,
     );
@@ -122,8 +122,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               controller: _tabController,
               children: [
                 _buildGeneralTab(),
-                _buildDifyConfigTab(),
-                _buildMiniMaxConfigTab(),
+                _buildModelTab(),
                 _buildXiaozhiConfigTab(),
               ],
             ),
@@ -186,7 +185,6 @@ class _SettingsScreenState extends State<SettingsScreen>
           ),
           tabs: const [
             Tab(text: '通用'),
-            Tab(text: 'Dify'),
             Tab(text: 'AI模型'),
             Tab(text: '小智'),
           ],
@@ -271,19 +269,27 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  Widget _buildDifyConfigTab() {
+  Widget _buildModelTab() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildDifyConfigCard(),
+          const SizedBox(height: 16),
+          _buildMiniMaxConfigCard(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDifyConfigCard() {
     return Consumer<ConfigProvider>(
       builder: (context, configProvider, child) {
         final difyConfigs = configProvider.difyConfigs;
-
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildCard(
-                title: 'Dify API配置',
-                subtitle: '配置并管理多个Dify API服务',
+        return _buildCard(
+          title: 'Dify',
+          subtitle: '工作流和应用。配置并管理多个 Dify API',
                 actionButton: ElevatedButton.icon(
                   onPressed: _showAddDifyDialog,
                   icon: const Icon(Icons.add, color: Colors.white, size: 18),
@@ -318,9 +324,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                   ],
                 ),
-              ),
-            ],
-          ),
         );
       },
     );
@@ -1132,19 +1135,13 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  Widget _buildMiniMaxConfigTab() {
+  Widget _buildMiniMaxConfigCard() {
     return Consumer<ConfigProvider>(
       builder: (context, configProvider, child) {
         final minimaxConfigs = configProvider.minimaxConfigs;
-
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildCard(
-                title: 'MiniMax AI配置',
-                subtitle: '配置并管理MiniMax API服务',
+        return _buildCard(
+          title: 'MiniMax',
+          subtitle: '配置并管理 MiniMax API',
                 actionButton: ElevatedButton.icon(
                   onPressed: _showAddMiniMaxDialog,
                   icon: const Icon(Icons.add, color: Colors.white, size: 18),
@@ -1179,9 +1176,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                   ],
                 ),
-              ),
-            ],
-          ),
         );
       },
     );
