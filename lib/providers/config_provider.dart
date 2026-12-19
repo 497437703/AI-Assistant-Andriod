@@ -8,16 +8,19 @@ import 'package:uuid/uuid.dart';
 import 'package:ai_assistant/models/xiaozhi_config.dart';
 import 'package:ai_assistant/models/dify_config.dart';
 import 'package:ai_assistant/models/minimax_config.dart';
+import 'package:ai_assistant/models/http_model_config.dart';
 
 class ConfigProvider extends ChangeNotifier {
   List<XiaozhiConfig> _xiaozhiConfigs = [];
   List<DifyConfig> _difyConfigs = [];
   List<MiniMaxConfig> _minimaxConfigs = [];
+  List<HttpModelConfig> _httpModelConfigs = [];
   bool _isLoaded = false;
 
   List<XiaozhiConfig> get xiaozhiConfigs => _xiaozhiConfigs;
   List<DifyConfig> get difyConfigs => _difyConfigs;
   List<MiniMaxConfig> get minimaxConfigs => _minimaxConfigs;
+  List<HttpModelConfig> get httpModelConfigs => _httpModelConfigs;
   DifyConfig? get difyConfig =>
       _difyConfigs.isNotEmpty ? _difyConfigs.first : null;
   bool get isLoaded => _isLoaded;
@@ -48,6 +51,12 @@ class ConfigProvider extends ChangeNotifier {
     _minimaxConfigs =
         minimaxConfigsJson
             .map((json) => MiniMaxConfig.fromJson(jsonDecode(json)))
+            .toList();
+
+    final httpModelConfigsJson = prefs.getStringList('httpModelConfigs') ?? [];
+    _httpModelConfigs =
+        httpModelConfigsJson
+            .map((json) => HttpModelConfig.fromJson(jsonDecode(json)))
             .toList();
 
     // 向后兼容：加载旧版单个Dify配置
@@ -89,6 +98,10 @@ class ConfigProvider extends ChangeNotifier {
     final minimaxConfigsJson =
         _minimaxConfigs.map((config) => jsonEncode(config.toJson())).toList();
     await prefs.setStringList('minimaxConfigs', minimaxConfigsJson);
+
+    final httpModelConfigsJson =
+        _httpModelConfigs.map((config) => jsonEncode(config.toJson())).toList();
+    await prefs.setStringList('httpModelConfigs', httpModelConfigsJson);
   }
 
   Future<void> addXiaozhiConfig(
@@ -195,6 +208,44 @@ class ConfigProvider extends ChangeNotifier {
   // 删除MiniMax配置
   Future<void> deleteMiniMaxConfig(String id) async {
     _minimaxConfigs.removeWhere((config) => config.id == id);
+    await _saveConfigs();
+    notifyListeners();
+  }
+
+  Future<void> addHttpModelConfig({
+    required HttpModelProvider provider,
+    required String name,
+    required String apiKey,
+    required String baseUrl,
+    required String model,
+  }) async {
+    _httpModelConfigs.add(
+      HttpModelConfig(
+        id: const Uuid().v4(),
+        name: name,
+        provider: provider,
+        apiKey: apiKey,
+        baseUrl: baseUrl,
+        model: model,
+      ),
+    );
+    await _saveConfigs();
+    notifyListeners();
+  }
+
+  Future<void> updateHttpModelConfig(HttpModelConfig updatedConfig) async {
+    final index = _httpModelConfigs.indexWhere(
+      (config) => config.id == updatedConfig.id,
+    );
+    if (index != -1) {
+      _httpModelConfigs[index] = updatedConfig;
+      await _saveConfigs();
+      notifyListeners();
+    }
+  }
+
+  Future<void> deleteHttpModelConfig(String id) async {
+    _httpModelConfigs.removeWhere((config) => config.id == id);
     await _saveConfigs();
     notifyListeners();
   }

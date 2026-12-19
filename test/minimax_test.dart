@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ai_assistant/models/minimax_config.dart';
 import 'package:ai_assistant/models/conversation.dart';
 import 'package:ai_assistant/services/minimax_service.dart';
+import 'package:ai_assistant/models/http_model_config.dart';
 
 void main() {
   group('MiniMaxConfig', () {
@@ -115,11 +116,14 @@ void main() {
       expect(ConversationType.values, contains(ConversationType.minimax));
     });
 
-    test('should have three conversation types', () {
-      expect(ConversationType.values.length, 3);
+    test('should include the direct model conversation types', () {
+      expect(ConversationType.values.length, 6);
       expect(ConversationType.values, contains(ConversationType.dify));
       expect(ConversationType.values, contains(ConversationType.xiaozhi));
       expect(ConversationType.values, contains(ConversationType.minimax));
+      expect(ConversationType.values, contains(ConversationType.chatgpt));
+      expect(ConversationType.values, contains(ConversationType.doubao));
+      expect(ConversationType.values, contains(ConversationType.gemini));
     });
 
     test('should resolve minimax by name', () {
@@ -174,6 +178,53 @@ void main() {
   });
 
   group('MiniMaxService', () {
+    test('cloud models use their own chat completions url', () {
+      final chatgpt = MiniMaxService(
+        apiKey: 'test-key',
+        model: HttpModelProvider.chatgpt.defaultModel,
+        baseUrl: HttpModelProvider.chatgpt.defaultBaseUrl,
+      );
+      expect(
+        chatgpt.completionsUrl,
+        'https://api.openai.com/v1/chat/completions',
+      );
+
+      final doubao = MiniMaxService(
+        apiKey: 'test-key',
+        model: 'ep-demo',
+        baseUrl: HttpModelProvider.doubao.defaultBaseUrl,
+      );
+      expect(
+        doubao.completionsUrl,
+        'https://ark.cn-beijing.volces.com/api/v3/chat/completions',
+      );
+
+      final gemini = MiniMaxService(
+        apiKey: 'test-key',
+        model: HttpModelProvider.gemini.defaultModel,
+        baseUrl: HttpModelProvider.gemini.defaultBaseUrl,
+      );
+      expect(
+        gemini.completionsUrl,
+        'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+      );
+
+      final saved = HttpModelConfig(
+        id: 'cfg-1',
+        name: '豆包',
+        provider: HttpModelProvider.doubao,
+        apiKey: 'ark-key',
+        baseUrl: HttpModelProvider.doubao.defaultBaseUrl,
+        model: 'ep-demo',
+      );
+      final restored = HttpModelConfig.fromJson(saved.toJson());
+      expect(restored.provider, HttpModelProvider.doubao);
+      expect(restored.model, 'ep-demo');
+      expect(restored.provider.conversationType, ConversationType.doubao);
+      expect(ConversationType.chatgpt.callsOpenAiCompatible, isTrue);
+      expect(ConversationType.xiaozhi.callsOpenAiCompatible, isFalse);
+    });
+
     test('should create service with correct parameters', () {
       final service = MiniMaxService(
         apiKey: 'test-key',

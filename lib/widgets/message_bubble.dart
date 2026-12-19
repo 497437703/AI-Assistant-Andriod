@@ -117,17 +117,25 @@ class MessageBubble extends StatelessWidget {
 
     final isDify = conversationType == ConversationType.dify;
     final isMinimax = conversationType == ConversationType.minimax;
+    final isHttpModel =
+        conversationType == ConversationType.chatgpt ||
+        conversationType == ConversationType.doubao ||
+        conversationType == ConversationType.gemini;
 
     return CircleAvatar(
       radius: 16,
       backgroundColor:
-          isMinimax
+          isHttpModel
+              ? Colors.indigo.shade400
+              : isMinimax
               ? Colors.teal.shade400
               : isDify
               ? Colors.blue.shade400
               : Colors.grey.shade700,
       child: Icon(
-        isMinimax
+        isHttpModel
+            ? Icons.smart_toy_outlined
+            : isMinimax
             ? Icons.auto_awesome
             : isDify
             ? Icons.chat_bubble_outline

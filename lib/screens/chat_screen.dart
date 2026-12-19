@@ -12,6 +12,7 @@ import 'package:ai_assistant/models/dify_config.dart';
 import 'package:ai_assistant/providers/conversation_provider.dart';
 import 'package:ai_assistant/providers/config_provider.dart';
 import 'package:ai_assistant/models/minimax_config.dart';
+import 'package:ai_assistant/models/http_model_config.dart';
 import 'package:ai_assistant/services/dify_service.dart';
 import 'package:ai_assistant/services/xiaozhi_service.dart';
 import 'package:ai_assistant/services/minimax_service.dart';
@@ -167,8 +168,7 @@ class _ChatScreenState extends State<ChatScreen> {
       } else if (widget.conversation.type == ConversationType.dify) {
         // 初始化 DifyService
         _initDifyService();
-      } else if (widget.conversation.type == ConversationType.minimax) {
-        // 初始化 MiniMaxService
+      } else if (widget.conversation.type.callsOpenAiCompatible) {
         _initMiniMaxService();
       }
     });
@@ -356,6 +356,25 @@ class _ChatScreenState extends State<ChatScreen> {
               .firstOrNull;
     }
 
+    if (widget.conversation.type != ConversationType.minimax) {
+      HttpModelConfig? httpConfig;
+      if (configId != null && configId.isNotEmpty) {
+        httpConfig =
+            configProvider.httpModelConfigs
+                .where((config) => config.id == configId)
+                .firstOrNull;
+      }
+      if (httpConfig == null) {
+        throw Exception("未找到该模型配置，请先在设置的 AI模型 里添加");
+      }
+      _minimaxService = MiniMaxService(
+        apiKey: httpConfig.apiKey,
+        model: httpConfig.model,
+        baseUrl: httpConfig.baseUrl,
+      );
+      return;
+    }
+
     if (minimaxConfig == null) {
       if (configProvider.minimaxConfigs.isEmpty) {
         throw Exception("未设置MiniMax配置，请先在设置中配置MiniMax API");
@@ -391,7 +410,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
                 actions: [
                   if (widget.conversation.type == ConversationType.dify ||
-                      widget.conversation.type == ConversationType.minimax)
+                      widget.conversation.type.callsOpenAiCompatible)
                     IconButton(
                       icon: const Icon(
                         Icons.refresh,
@@ -525,8 +544,25 @@ class _ChatScreenState extends State<ChatScreen> {
                             final bool isMinimax =
                                 widget.conversation.type ==
                                 ConversationType.minimax;
+                            final bool isHttpModel =
+                                widget.conversation.type ==
+                                    ConversationType.chatgpt ||
+                                widget.conversation.type ==
+                                    ConversationType.doubao ||
+                                widget.conversation.type ==
+                                    ConversationType.gemini;
                             final MaterialColor themeColor =
-                                isMinimax ? Colors.teal : Colors.blue;
+                                isMinimax
+                                    ? Colors.teal
+                                    : isHttpModel
+                                    ? Colors.indigo
+                                    : Colors.blue;
+                            String badge =
+                                isMinimax
+                                    ? 'MiniMax'
+                                    : isHttpModel
+                                    ? '文本'
+                                    : '文本';
 
                             // 查找此会话对应的配置
                             if (configId != null && configId.isNotEmpty) {
@@ -539,6 +575,17 @@ class _ChatScreenState extends State<ChatScreen> {
                                         .firstOrNull;
                                 if (minimaxConfig != null) {
                                   configName = minimaxConfig.name;
+                                }
+                              } else if (isHttpModel) {
+                                final httpConfig =
+                                    configProvider.httpModelConfigs
+                                        .where(
+                                          (config) => config.id == configId,
+                                        )
+                                        .firstOrNull;
+                                if (httpConfig != null) {
+                                  configName = httpConfig.name;
+                                  badge = httpConfig.provider.label;
                                 }
                               } else {
                                 final difyConfig =
@@ -573,6 +620,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                     child: Icon(
                                       isMinimax
                                           ? Icons.auto_awesome
+                                          : isHttpModel
+                                          ? Icons.smart_toy_outlined
                                           : Icons.chat_bubble_outline,
                                       color: Colors.white,
                                       size: 20,
@@ -611,7 +660,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                         ],
                                       ),
                                       child: Text(
-                                        isMinimax ? 'MiniMax' : '文本',
+                                        badge,
                                         style: TextStyle(
                                           color: themeColor,
                                           fontSize: 12,
@@ -1530,7 +1579,7 @@ class _ChatScreenState extends State<ChatScreen> {
       listen: false,
     );
 
-    if (widget.conversation.type == ConversationType.minimax) {
+    if (widget.conversation.type.callsOpenAiCompatible) {
       final sessionId = widget.conversation.id;
       _minimaxService?.clearConversation(sessionId);
 
@@ -1588,13 +1637,17 @@ class _ChatScreenState extends State<ChatScreen> {
     _scrollToBottom();
 
     try {
-      if (widget.conversation.type == ConversationType.minimax) {
+      if (widget.conversation.type.callsOpenAiCompatible) {
         if (_minimaxService == null) {
           _initMiniMaxService();
         }
 
         if (_minimaxService == null) {
-          throw Exception("未设置MiniMax配置，请先在设置中配置MiniMax API");
+          throw Exception(
+            widget.conversation.type == ConversationType.minimax
+                ? "未设置MiniMax配置，请先在设置中配置MiniMax API"
+                : "未找到该模型配置，请先在设置的 AI模型 里添加",
+          );
         }
 
         final sessionId = widget.conversation.id;

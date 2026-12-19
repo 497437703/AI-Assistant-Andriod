@@ -10,6 +10,8 @@
 > This is a fork of [TOM88812/xiaozhi-android-client](https://github.com/TOM88812/xiaozhi-android-client), customized for a 10-inch landscape Lenovo Smart Display (Android 8.1). License remains Apache-2.0.
 >
 > 设置 → 通用 → 说话语言可以选择普通话（`zh-CN`）或 Standard English（`en-US`）。本机不合成语音，只在连接小智时把 `language` 放进 hello。服务器认这个字段才会换语言；不认的话，播放的仍是服务器原来的音色。
+>
+> 设置 → AI模型 里可以添加 Dify、MiniMax、ChatGPT、豆包和 Gemini。ChatGPT、豆包、Gemini 的文字对话由本机直接请求各自的 OpenAI 兼容 `chat/completions`（默认分别是 `api.openai.com`、火山方舟 `ark.cn-beijing.volces.com`、Google `generativelanguage.googleapis.com`），不经过小智。豆包的模型填推理接入点 ID。时钟上的语音仍走小智。
 
 <h1 align="center">小智 AI 助手 · 全端客户端</h1>
 

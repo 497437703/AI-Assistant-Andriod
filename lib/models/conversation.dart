@@ -1,4 +1,13 @@
-enum ConversationType { dify, xiaozhi, minimax }
+enum ConversationType { dify, xiaozhi, minimax, chatgpt, doubao, gemini }
+
+extension ConversationTypeApi on ConversationType {
+  /// Text chat sent by this app to an OpenAI-compatible HTTP API.
+  bool get callsOpenAiCompatible =>
+      this == ConversationType.minimax ||
+      this == ConversationType.chatgpt ||
+      this == ConversationType.doubao ||
+      this == ConversationType.gemini;
+}
 
 class Conversation {
   final String id;

@@ -10,8 +10,11 @@ import 'package:http/http.dart' as http;
 class MiniMaxService {
   final String apiKey;
   final String model;
+  final String baseUrl;
 
-  static const String _baseUrl = 'https://api.minimax.io/v1';
+  static const String defaultBaseUrl = 'https://api.minimax.io/v1';
+
+  String get completionsUrl => '$baseUrl/chat/completions';
 
   // Store conversation history per session for multi-turn support
   final Map<String, List<Map<String, String>>> _sessionHistory = {};
@@ -19,6 +22,7 @@ class MiniMaxService {
   MiniMaxService({
     required this.apiKey,
     required this.model,
+    this.baseUrl = defaultBaseUrl,
   });
 
   /// Send a message and get a blocking response.
@@ -39,7 +43,7 @@ class MiniMaxService {
       // Add user message to history
       history.add({'role': 'user', 'content': message});
 
-      final requestUrl = '$_baseUrl/chat/completions';
+      final requestUrl = completionsUrl;
 
       print('MiniMaxService: 发送请求到 $requestUrl');
       print(
@@ -112,7 +116,7 @@ class MiniMaxService {
       // Add user message to history
       history.add({'role': 'user', 'content': message});
 
-      final requestUrl = '$_baseUrl/chat/completions';
+      final requestUrl = completionsUrl;
 
       print('MiniMaxService Stream: 发送请求到 $requestUrl');
       print(

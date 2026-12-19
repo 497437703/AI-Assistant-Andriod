@@ -6,6 +6,7 @@ import 'package:ai_assistant/providers/config_provider.dart';
 import 'package:ai_assistant/models/xiaozhi_config.dart';
 import 'package:ai_assistant/models/dify_config.dart';
 import 'package:ai_assistant/models/minimax_config.dart';
+import 'package:ai_assistant/models/http_model_config.dart';
 import 'package:ai_assistant/widgets/settings_section.dart';
 import 'package:ai_assistant/widgets/wake_word_tile.dart';
 import 'package:ai_assistant/widgets/voice_language_tile.dart';
@@ -278,9 +279,220 @@ class _SettingsScreenState extends State<SettingsScreen>
           _buildDifyConfigCard(),
           const SizedBox(height: 16),
           _buildMiniMaxConfigCard(),
+          for (final provider in HttpModelProvider.values) ...[
+            const SizedBox(height: 16),
+            _buildHttpModelCard(provider),
+          ],
         ],
       ),
     );
+  }
+
+  Widget _buildHttpModelCard(HttpModelProvider provider) {
+    return Consumer<ConfigProvider>(
+      builder: (context, configProvider, child) {
+        final configs =
+            configProvider.httpModelConfigs
+                .where((config) => config.provider == provider)
+                .toList();
+        return _buildCard(
+          title: provider.label,
+          subtitle: provider.subtitle,
+          actionButton: ElevatedButton.icon(
+            onPressed: () => _showHttpModelDialog(provider),
+            icon: const Icon(Icons.add, color: Colors.white, size: 18),
+            label: const Text(
+              '添加配置',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF222222),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(6),
+              ),
+              elevation: 0,
+              minimumSize: const Size(100, 36),
+            ),
+          ),
+          child: Column(
+            children: [
+              if (configs.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Center(
+                    child: Text('暂无${provider.label}配置，点击右上角添加'),
+                  ),
+                )
+              else
+                ...configs.map((config) => _buildHttpModelItem(config)),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildHttpModelItem(HttpModelConfig config) {
+    return ListTile(
+      title: Text(config.name),
+      subtitle: Text(config.model.isEmpty ? config.baseUrl : config.model),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => _showHttpModelDialog(config.provider, config),
+          ),
+          IconButton(
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => _confirmDeleteHttpModel(config),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showHttpModelDialog(
+    HttpModelProvider provider, [
+    HttpModelConfig? existing,
+  ]) async {
+    final nameController = TextEditingController(
+      text: existing?.name ?? provider.label,
+    );
+    final keyController = TextEditingController(text: existing?.apiKey ?? '');
+    final urlController = TextEditingController(
+      text: existing?.baseUrl ?? provider.defaultBaseUrl,
+    );
+    final modelController = TextEditingController(
+      text: existing?.model ?? provider.defaultModel,
+    );
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Text(
+            existing == null
+                ? '添加${provider.label}配置'
+                : '编辑${provider.label}配置',
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameController,
+                  decoration: const InputDecoration(labelText: '名称'),
+                ),
+                TextField(
+                  controller: keyController,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'API Key'),
+                ),
+                TextField(
+                  controller: urlController,
+                  decoration: const InputDecoration(
+                    labelText: '接口地址',
+                    helperText: 'OpenAI 兼容的 /v1 根地址，保存后文字对话会请求它的 chat/completions',
+                  ),
+                ),
+                TextField(
+                  controller: modelController,
+                  decoration: InputDecoration(
+                    labelText: '模型',
+                    hintText: provider.modelHint,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () {
+                if (keyController.text.trim().isEmpty ||
+                    urlController.text.trim().isEmpty ||
+                    modelController.text.trim().isEmpty) {
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    const SnackBar(content: Text('请填写 API Key、接口地址和模型')),
+                  );
+                  return;
+                }
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('保存'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (saved == true && mounted) {
+      final name =
+          nameController.text.trim().isEmpty
+              ? provider.label
+              : nameController.text.trim();
+      final apiKey = keyController.text.trim();
+      final baseUrl = urlController.text.trim();
+      final model = modelController.text.trim();
+      final configs = Provider.of<ConfigProvider>(context, listen: false);
+      if (existing == null) {
+        await configs.addHttpModelConfig(
+          provider: provider,
+          name: name,
+          apiKey: apiKey,
+          baseUrl: baseUrl,
+          model: model,
+        );
+      } else {
+        await configs.updateHttpModelConfig(
+          existing.copyWith(
+            name: name,
+            apiKey: apiKey,
+            baseUrl: baseUrl,
+            model: model,
+          ),
+        );
+      }
+    }
+
+    nameController.dispose();
+    keyController.dispose();
+    urlController.dispose();
+    modelController.dispose();
+  }
+
+  Future<void> _confirmDeleteHttpModel(HttpModelConfig config) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Text('删除${config.provider.label}配置'),
+          content: Text('删除「${config.name}」？已有对话不会自动改到别的配置。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('删除'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed == true && mounted) {
+      await Provider.of<ConfigProvider>(
+        context,
+        listen: false,
+      ).deleteHttpModelConfig(config.id);
+    }
   }
 
   Widget _buildDifyConfigCard() {

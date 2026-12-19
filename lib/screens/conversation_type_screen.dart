@@ -6,6 +6,7 @@ import 'package:ai_assistant/models/conversation.dart';
 import 'package:ai_assistant/models/xiaozhi_config.dart';
 import 'package:ai_assistant/models/dify_config.dart';
 import 'package:ai_assistant/models/minimax_config.dart';
+import 'package:ai_assistant/models/http_model_config.dart';
 import 'package:ai_assistant/screens/chat_screen.dart';
 
 class ConversationTypeScreen extends StatefulWidget {
@@ -20,9 +21,11 @@ class _ConversationTypeScreenState extends State<ConversationTypeScreen> {
   XiaozhiConfig? _selectedXiaozhiConfig;
   DifyConfig? _selectedDifyConfig;
   MiniMaxConfig? _selectedMiniMaxConfig;
+  HttpModelConfig? _selectedHttpConfig;
   bool _showXiaozhiSelector = false;
   bool _showDifySelector = false;
   bool _showMiniMaxSelector = false;
+  bool _showHttpSelector = false;
 
   @override
   Widget build(BuildContext context) {
@@ -66,6 +69,10 @@ class _ConversationTypeScreenState extends State<ConversationTypeScreen> {
                     if (_showMiniMaxSelector) ...[
                       const SizedBox(height: 16),
                       _buildMiniMaxSelectionCard(),
+                    ],
+                    if (_showHttpSelector) ...[
+                      const SizedBox(height: 16),
+                      _buildHttpSelectionCard(),
                     ],
                   ],
                 ),
@@ -139,6 +146,7 @@ class _ConversationTypeScreenState extends State<ConversationTypeScreen> {
                       _showXiaozhiSelector = false;
                       _showDifySelector = true;
                       _showMiniMaxSelector = false;
+                      _showHttpSelector = false;
                       _selectedDifyConfig =
                           difyConfigs.isNotEmpty ? difyConfigs.first : null;
                     });
@@ -244,6 +252,7 @@ class _ConversationTypeScreenState extends State<ConversationTypeScreen> {
                       _showXiaozhiSelector = true;
                       _showDifySelector = false;
                       _showMiniMaxSelector = false;
+                      _showHttpSelector = false;
                       _selectedXiaozhiConfig =
                           xiaozhiConfigs.isNotEmpty
                               ? xiaozhiConfigs.first
@@ -354,6 +363,7 @@ class _ConversationTypeScreenState extends State<ConversationTypeScreen> {
                 _showXiaozhiSelector = false;
                 _showDifySelector = false;
                 _showMiniMaxSelector = true;
+                _showHttpSelector = false;
                 _selectedMiniMaxConfig =
                     minimaxConfigs.isNotEmpty ? minimaxConfigs.first : null;
               });
@@ -441,6 +451,123 @@ class _ConversationTypeScreenState extends State<ConversationTypeScreen> {
               ),
             ),
           ),
+          InkWell(
+            onTap: () {
+              final httpConfigs =
+                  Provider.of<ConfigProvider>(
+                    context,
+                    listen: false,
+                  ).httpModelConfigs;
+              if (httpConfigs.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('请先在设置 → AI模型 里添加 ChatGPT、豆包或 Gemini'),
+                  ),
+                );
+                return;
+              }
+              setState(() {
+                _showXiaozhiSelector = false;
+                _showDifySelector = false;
+                _showMiniMaxSelector = false;
+                _showHttpSelector = true;
+                _selectedHttpConfig = httpConfigs.first;
+                _selectedType = httpConfigs.first.provider.conversationType;
+              });
+            },
+            child: Container(
+              margin: const EdgeInsets.only(left: 20, right: 20, bottom: 20),
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: _showHttpSelector ? const Color(0xFFF5F5F5) : Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: _showHttpSelector ? Colors.black : Colors.grey.shade300,
+                  width: _showHttpSelector ? 2 : 1,
+                ),
+              ),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 28,
+                    backgroundColor: Colors.indigo.shade400,
+                    child: const Icon(
+                      Icons.smart_toy_outlined,
+                      color: Colors.white,
+                      size: 28,
+                    ),
+                  ),
+                  const SizedBox(width: 20),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'ChatGPT / 豆包 / Gemini',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 18,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '文字直接请求对应的 OpenAI 兼容接口，不经过小智',
+                          style: TextStyle(
+                            color: Colors.grey.shade600,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHttpSelectionCard() {
+    final configs = Provider.of<ConfigProvider>(context).httpModelConfigs;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.all(20),
+            child: Text(
+              '选择模型配置',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+            ),
+          ),
+          const Divider(height: 1, color: Color(0xFFEEEEEE)),
+          for (final config in configs)
+            ListTile(
+              selected: _selectedHttpConfig?.id == config.id,
+              title: Text(config.name),
+              subtitle: Text('${config.provider.label} · ${config.model}'),
+              onTap: () {
+                setState(() {
+                  _selectedHttpConfig = config;
+                  _selectedType = config.provider.conversationType;
+                });
+              },
+            ),
         ],
       ),
     );
@@ -1296,6 +1423,31 @@ class _ConversationTypeScreenState extends State<ConversationTypeScreen> {
     } else if (_selectedType == ConversationType.minimax &&
         _selectedMiniMaxConfig != null) {
       _createMiniMaxConversation(_selectedMiniMaxConfig!);
+    } else if (_selectedHttpConfig != null &&
+        _selectedType != null &&
+        _selectedType!.callsOpenAiCompatible &&
+        _selectedType != ConversationType.minimax) {
+      _createHttpConversation(_selectedHttpConfig!);
+    }
+  }
+
+  void _createHttpConversation(HttpModelConfig config) async {
+    final conversation = await Provider.of<ConversationProvider>(
+      context,
+      listen: false,
+    ).createConversation(
+      title: '与 ${config.name} 的对话',
+      type: config.provider.conversationType,
+      configId: config.id,
+    );
+
+    if (context.mounted) {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => ChatScreen(conversation: conversation),
+        ),
+      );
     }
   }
 

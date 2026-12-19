@@ -108,49 +108,64 @@ class ConversationTile extends StatelessWidget {
   }
 
   Widget _buildTypeTag(BuildContext context) {
-    final bool isDify = conversation.type == ConversationType.dify;
-    String label = isDify ? '文本' : '语音';
+    final configProvider = Provider.of<ConfigProvider>(
+      context,
+      listen: false,
+    );
+    String label = '语音';
+    Color background = Colors.purple.shade50;
+    Color foreground = Colors.purple.shade600;
 
-    // 如果有配置ID且不为空，则显示配置名称
     if (conversation.configId.isNotEmpty) {
-      final configProvider = Provider.of<ConfigProvider>(
-        context,
-        listen: false,
-      );
-
-      if (isDify) {
-        // 尝试查找匹配的Dify配置
+      if (conversation.type == ConversationType.dify) {
+        label = '文本';
+        background = Colors.blue.shade50;
+        foreground = Colors.blue.shade600;
         final matchingConfig =
             configProvider.difyConfigs
                 .where((config) => config.id == conversation.configId)
                 .firstOrNull;
-        if (matchingConfig != null) {
-          label = '${matchingConfig.name}';
-        }
+        if (matchingConfig != null) label = matchingConfig.name;
+      } else if (conversation.type == ConversationType.minimax) {
+        label = 'MiniMax';
+        background = Colors.teal.shade50;
+        foreground = Colors.teal.shade700;
+        final matchingConfig =
+            configProvider.minimaxConfigs
+                .where((config) => config.id == conversation.configId)
+                .firstOrNull;
+        if (matchingConfig != null) label = matchingConfig.name;
+      } else if (conversation.type.callsOpenAiCompatible) {
+        label = '文本';
+        background = Colors.indigo.shade50;
+        foreground = Colors.indigo.shade700;
+        final matchingConfig =
+            configProvider.httpModelConfigs
+                .where((config) => config.id == conversation.configId)
+                .firstOrNull;
+        if (matchingConfig != null) label = matchingConfig.name;
       } else {
-        // 尝试查找匹配的小智配置
         final matchingConfig =
             configProvider.xiaozhiConfigs
                 .where((config) => config.id == conversation.configId)
                 .firstOrNull;
-        if (matchingConfig != null) {
-          label = '${matchingConfig.name}';
-        }
+        if (matchingConfig != null) label = matchingConfig.name;
       }
+    } else if (conversation.type == ConversationType.dify) {
+      label = '文本';
+      background = Colors.blue.shade50;
+      foreground = Colors.blue.shade600;
     }
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: isDify ? Colors.blue.shade50 : Colors.purple.shade50,
+        color: background,
         borderRadius: BorderRadius.circular(4),
       ),
       child: Text(
         label,
-        style: TextStyle(
-          fontSize: 12,
-          color: isDify ? Colors.blue.shade600 : Colors.purple.shade600,
-        ),
+        style: TextStyle(fontSize: 12, color: foreground),
       ),
     );
   }
@@ -162,6 +177,22 @@ class ConversationTile extends StatelessWidget {
         backgroundColor: Colors.blue.shade400,
         child: const Icon(
           Icons.chat_bubble_outline,
+          color: Colors.white,
+          size: 24,
+        ),
+      );
+    } else if (conversation.type == ConversationType.minimax) {
+      return CircleAvatar(
+        radius: 24,
+        backgroundColor: Colors.teal.shade400,
+        child: const Icon(Icons.auto_awesome, color: Colors.white, size: 24),
+      );
+    } else if (conversation.type.callsOpenAiCompatible) {
+      return CircleAvatar(
+        radius: 24,
+        backgroundColor: Colors.indigo.shade400,
+        child: const Icon(
+          Icons.smart_toy_outlined,
           color: Colors.white,
           size: 24,
         ),
