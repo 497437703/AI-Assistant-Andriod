@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:ai_assistant/utils/kws_keywords.dart';
+import 'package:ai_assistant/utils/stop_phrase.dart';
 import 'package:ai_assistant/utils/weather_text.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,6 +23,14 @@ void main() {
   test('english wake words are rejected', () {
     expect(encodeWakeKeyword('hello', tokens), isNull);
     expect(encodeWakeKeyword('  ', tokens), isNull);
+  });
+
+  test('stop phrases end a conversation and ordinary speech does not', () {
+    expect(isConversationStopPhrase('结束'), isTrue);
+    expect(isConversationStopPhrase('再见。'), isTrue);
+    expect(isConversationStopPhrase('小智再见'), isTrue);
+    expect(isConversationStopPhrase('今天停止下雨吗'), isFalse);
+    expect(isConversationStopPhrase('帮我结束这份报告的摘要'), isFalse);
   });
 
   test('open-meteo weather codes have short chinese labels', () {

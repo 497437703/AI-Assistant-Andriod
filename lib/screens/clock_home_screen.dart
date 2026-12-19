@@ -45,6 +45,7 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
   bool _engaged = false;
   bool _resolving = false;
   bool _holdTalking = false;
+  bool _voiceSession = false;
   Conversation? _conversation;
   Timer? _idleTimer;
   Timer? _weatherTimer;
@@ -68,9 +69,8 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
       _wake.pauseMic();
     };
     AudioUtil.onPlaybackIdle = () {
-      if (!_holdTalking) {
-        _wake.scheduleResume(isPlaying: () => AudioUtil.isPlaying);
-      }
+      if (_voiceSession || _holdTalking) return;
+      _wake.scheduleResume(isPlaying: () => AudioUtil.isPlaying);
     };
     WidgetsBinding.instance.addObserver(this);
     _applyClockChrome();
@@ -230,7 +230,7 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
 
   void _tryIdle() {
     if (!mounted || !_engaged) return;
-    if (_holdTalking) {
+    if (_holdTalking || (_voiceSession && AudioUtil.isPlaying)) {
       _scheduleIdle();
       return;
     }
@@ -308,7 +308,14 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
   }
 
   Future<void> _openSettings() async {
-    await _pushPage(const SettingsScreen());
+    await _pushPage(
+      SettingsScreen(
+        initialTab: 1,
+        onWakePhraseSaved:
+            (phrase) =>
+                _wake.updatePhrase(phrase, resumeListening: !_voiceSession),
+      ),
+    );
     if (!mounted || !_engaged || _conversation != null) return;
     final conversation = await _ensureConversation();
     if (!mounted || !_engaged) return;
@@ -382,14 +389,6 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
                   onTap: () => Navigator.of(context).pop(_IdleAction.city),
                 ),
                 ListTile(
-                  leading: const Icon(Icons.mic_none, color: Color(0xFFE8EAED)),
-                  title: const Text(
-                    '唤醒词',
-                    style: TextStyle(color: Color(0xFFE8EAED), fontSize: 18),
-                  ),
-                  onTap: () => Navigator.of(context).pop(_IdleAction.wake),
-                ),
-                ListTile(
                   leading: const Icon(
                     Icons.event_note_outlined,
                     color: Color(0xFFE8EAED),
@@ -416,8 +415,6 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
         await _openConversationList();
       case _IdleAction.city:
         await _editCity();
-      case _IdleAction.wake:
-        await _editWakeWord();
       case _IdleAction.agenda:
         await _showAgenda();
     }
@@ -530,39 +527,6 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_cityKey, city);
     await _refreshWeather();
-  }
-
-  Future<void> _editWakeWord() async {
-    final phrase = await _askText(
-      title: '唤醒词',
-      initial: _wake.phrase,
-      help: '请用中文，例如「小智」。这个离线模型只认中文拼音。',
-    );
-    if (phrase == null || phrase.isEmpty || !mounted) return;
-    final error = await _wake.updatePhrase(phrase);
-    if (!mounted || error == null) return;
-    await showDialog<void>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          backgroundColor: const Color(0xFF1A1E27),
-          title: const Text('唤醒词', style: TextStyle(color: Color(0xFFE8EAED))),
-          content: Text(
-            error,
-            style: const TextStyle(color: Color(0xFFB7BCC4)),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text(
-                '知道了',
-                style: TextStyle(color: Color(0xFFE8EAED)),
-              ),
-            ),
-          ],
-        );
-      },
-    );
   }
 
   Future<void> _showAgenda() async {
@@ -988,13 +952,23 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
       kioskMode: true,
       wakeBus: _wakeBus,
       prepareMicrophone: _wake.pauseMic,
+      onConversationSession: (active) {
+        _voiceSession = active;
+        if (active) {
+          _wake.pauseMic();
+          _scheduleIdle();
+        } else if (!_holdTalking) {
+          _wake.scheduleResume(isPlaying: () => AudioUtil.isPlaying);
+        }
+      },
+      onLeaveConversation: _collapse,
       onUserActivity: _scheduleIdle,
       onRecordingChanged: (recording) {
         _holdTalking = recording;
         if (recording) {
           _wake.pauseMic();
           _scheduleIdle();
-        } else {
+        } else if (!_voiceSession) {
           _wake.scheduleResume(isPlaying: () => AudioUtil.isPlaying);
         }
       },
@@ -1002,7 +976,7 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
   }
 }
 
-enum _IdleAction { settings, conversations, city, wake, agenda }
+enum _IdleAction { settings, conversations, city, agenda }
 
 class _LiveClock extends StatefulWidget {
   const _LiveClock({required this.compact});

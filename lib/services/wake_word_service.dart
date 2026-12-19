@@ -20,7 +20,7 @@ import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 class WakeWordService extends ChangeNotifier {
   WakeWordService({required this.onDetected});
 
-  static const _phraseKey = 'clock_wake_phrase';
+  static const phrasePreferenceKey = 'clock_wake_phrase';
   static const _defaultPhrase = '小智';
 
   final void Function() onDetected;
@@ -102,7 +102,10 @@ class WakeWordService extends ChangeNotifier {
   }
 
   /// Null when the phrase was saved. A Chinese sentence means it was rejected.
-  Future<String?> updatePhrase(String next) async {
+  Future<String?> updatePhrase(
+    String next, {
+    bool resumeListening = true,
+  }) async {
     if (_tokens.isEmpty) {
       try {
         await _loadTokens();
@@ -119,11 +122,11 @@ class WakeWordService extends ChangeNotifier {
     _keywordLine = line;
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_phraseKey, phrase);
+      await prefs.setString(phrasePreferenceKey, phrase);
       if (_spotter != null) {
         await _materializeKeywords(line);
         _swapStream(line);
-        if (ready) await _startMic();
+        if (ready && resumeListening) await _startMic();
       }
     } catch (error, stack) {
       debugPrint('更新唤醒词失败: $error\n$stack');
@@ -172,7 +175,7 @@ class WakeWordService extends ChangeNotifier {
 
   Future<void> _loadPhrase() async {
     final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString(_phraseKey)?.trim();
+    final saved = prefs.getString(phrasePreferenceKey)?.trim();
     if (saved != null && saved.isNotEmpty) {
       phrase = saved;
     }
@@ -213,7 +216,19 @@ class WakeWordService extends ChangeNotifier {
     _stream = _spotter?.createStream(keywords: line);
   }
 
+  bool _micStarting = false;
+
   Future<void> _startMic() async {
+    if (_disposed || _subscription != null || _micStarting) return;
+    _micStarting = true;
+    try {
+      await _openMic();
+    } finally {
+      _micStarting = false;
+    }
+  }
+
+  Future<void> _openMic() async {
     if (_disposed || _subscription != null) return;
     final status = await Permission.microphone.request();
     if (!status.isGranted) {

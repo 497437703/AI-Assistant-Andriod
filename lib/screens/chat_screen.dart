@@ -19,6 +19,7 @@ import 'package:ai_assistant/widgets/message_bubble.dart';
 import 'package:ai_assistant/screens/voice_call_screen.dart';
 import 'package:ai_assistant/services/wake_bus.dart';
 import 'package:ai_assistant/utils/audio_util.dart';
+import 'package:ai_assistant/utils/stop_phrase.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:async';
@@ -39,6 +40,12 @@ class ChatScreen extends StatefulWidget {
   /// Stops the wake microphone before Xiaozhi opens the recorder.
   final Future<void> Function()? prepareMicrophone;
 
+  /// True while follow-up utterances should be heard without the wake word.
+  final ValueChanged<bool>? onConversationSession;
+
+  /// Leave the conversation and return to the clock.
+  final VoidCallback? onLeaveConversation;
+
   const ChatScreen({
     super.key,
     required this.conversation,
@@ -47,6 +54,8 @@ class ChatScreen extends StatefulWidget {
     this.onRecordingChanged,
     this.wakeBus,
     this.prepareMicrophone,
+    this.onConversationSession,
+    this.onLeaveConversation,
   });
 
   @override
@@ -78,6 +87,9 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _endingTurn = false;
   bool _stoppingTurn = false;
   bool _heardSpeech = false;
+  bool _sessionOpen = false;
+  bool _endingSession = false;
+  int _followEpoch = 0;
   DateTime? _turnStarted;
   DateTime? _lastVoice;
 
@@ -201,6 +213,11 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     widget.wakeBus?.removeListener(_onWakeBus);
+    _followEpoch++;
+    if (_sessionOpen) {
+      _sessionOpen = false;
+      widget.onConversationSession?.call(false);
+    }
     if (AudioUtil.onPcmFrame == _onPcmFrame) {
       AudioUtil.onPcmFrame = null;
     }
@@ -288,6 +305,9 @@ class _ChatScreenState extends State<ChatScreen> {
             content: content,
           );
         });
+        if (_sessionOpen && isConversationStopPhrase(content)) {
+          _endConversationSession();
+        }
       }
     } else if (event.type == XiaozhiServiceEventType.connected ||
         event.type == XiaozhiServiceEventType.disconnected) {
@@ -781,7 +801,7 @@ class _ChatScreenState extends State<ChatScreen> {
             child: Text(
               widget.kioskMode
                   ? (_wakeDriven
-                      ? '说「${widget.wakeBus!.phrase}」开始'
+                      ? '说「${widget.wakeBus!.phrase}」开始，之后不用重复。说「结束」退出'
                       : '按住下方按钮说话')
                   : '开始新对话',
               style: TextStyle(
@@ -1187,7 +1207,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Widget _buildWakeStatusBar() {
     final phrase = widget.wakeBus?.phrase ?? '小智';
-    final label = _isRecording ? '正在听' : '说「$phrase」继续';
+    final label =
+        _sessionOpen ? (_isRecording ? '正在听，说「结束」可退出' : '请稍等') : '说「$phrase」开始';
     return Container(
       width: double.infinity,
       color: const Color(0xFF0E1116),
@@ -1220,9 +1241,16 @@ class _ChatScreenState extends State<ChatScreen> {
     await _beginAutoListen();
   }
 
+  void _openConversationSession() {
+    if (_sessionOpen) return;
+    _sessionOpen = true;
+    widget.onConversationSession?.call(true);
+  }
+
   Future<void> _beginAutoListen() async {
-    if (_autoTurn || _isRecording || _stoppingTurn) return;
+    if (_autoTurn || _isRecording || _stoppingTurn || _endingSession) return;
     if (_xiaozhiService == null || !_xiaozhiService!.isConnected) return;
+    _openConversationSession();
     setState(() {
       _isRecording = true;
       _isVoiceInputMode = true;
@@ -1235,18 +1263,68 @@ class _ChatScreenState extends State<ChatScreen> {
     _emitRecording(true);
     try {
       await widget.prepareMicrophone?.call();
+      if (!_sessionOpen || !mounted) return;
       AudioUtil.onPcmFrame = _onPcmFrame;
       await _xiaozhiService!.startListening();
     } catch (e) {
       AudioUtil.onPcmFrame = null;
       _autoTurn = false;
       print('唤醒后开始录音失败: $e');
+      if (_sessionOpen) {
+        await _endConversationSession();
+        return;
+      }
       if (!mounted) return;
       setState(() {
         _isRecording = false;
       });
       _emitRecording(false);
     }
+  }
+
+  void _scheduleFollowUp() {
+    final epoch = ++_followEpoch;
+    unawaited(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      for (var i = 0; i < 60; i++) {
+        if (!mounted || !_sessionOpen || epoch != _followEpoch) return;
+        if (!AudioUtil.isPlaying) {
+          await Future<void>.delayed(const Duration(milliseconds: 400));
+          if (!mounted || !_sessionOpen || epoch != _followEpoch) return;
+          if (!AudioUtil.isPlaying) break;
+          continue;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      if (!mounted || !_sessionOpen || epoch != _followEpoch) return;
+      await _beginAutoListen();
+    }());
+  }
+
+  Future<void> _endConversationSession() async {
+    if (_endingSession || !_sessionOpen) return;
+    _endingSession = true;
+    _sessionOpen = false;
+    _followEpoch++;
+    _autoTurn = false;
+    if (AudioUtil.onPcmFrame == _onPcmFrame) {
+      AudioUtil.onPcmFrame = null;
+    }
+    widget.onConversationSession?.call(false);
+    try {
+      await _xiaozhiService?.abortListening();
+      await AudioUtil.stopPlaying();
+    } catch (e) {
+      print('结束对话失败: $e');
+    }
+    if (mounted) {
+      setState(() {
+        _isRecording = false;
+        _isLoading = false;
+      });
+    }
+    _emitRecording(false);
+    widget.onLeaveConversation?.call();
   }
 
   void _onPcmFrame(Uint8List pcm) {
@@ -1266,13 +1344,17 @@ class _ChatScreenState extends State<ChatScreen> {
     final endSilence =
         _heardSpeech && silentFor > const Duration(milliseconds: 1200);
     final nothing =
-        !_heardSpeech && now.difference(started) > const Duration(seconds: 6);
-    if (tooLong || endSilence || nothing) {
-      _endingTurn = true;
-      Future<void>(() {
-        if (mounted) _stopRecording();
-      });
-    }
+        !_heardSpeech && now.difference(started) > const Duration(seconds: 12);
+    if (!(tooLong || endSilence || nothing)) return;
+    _endingTurn = true;
+    Future<void>(() {
+      if (!mounted) return;
+      if (_sessionOpen && nothing) {
+        _endConversationSession();
+      } else {
+        _stopRecording();
+      }
+    });
   }
 
   double _rms(Uint8List pcm) {
@@ -1323,6 +1405,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void _stopRecording() async {
     if (_stoppingTurn) return;
     _stoppingTurn = true;
+    final continueSession = _sessionOpen && _heardSpeech && !_endingSession;
     _autoTurn = false;
     if (AudioUtil.onPcmFrame == _onPcmFrame) {
       AudioUtil.onPcmFrame = null;
@@ -1358,6 +1441,7 @@ class _ChatScreenState extends State<ChatScreen> {
           _isLoading = false;
         });
       }
+      if (continueSession) _scheduleFollowUp();
     }
   }
 
