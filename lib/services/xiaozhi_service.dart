@@ -8,6 +8,7 @@ import 'package:flutter_sound/flutter_sound.dart';
 import '../services/xiaozhi_websocket_manager.dart';
 import '../utils/device_util.dart';
 import '../utils/audio_util.dart';
+import '../utils/voice_language.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 /// 小智服务事件类型
@@ -149,6 +150,14 @@ class XiaozhiService {
     // 初始化音频工具
     await AudioUtil.initRecorder();
     await AudioUtil.initPlayer();
+  }
+
+  /// Stores the spoken-language request and, if connected, sends it again.
+  static void applyVoiceLanguage(String code, {bool resend = true}) {
+    XiaozhiWebSocketManager.preferredLanguage = normalizeVoiceLanguage(code);
+    if (resend) {
+      _instance?._webSocketManager?.sendHello();
+    }
   }
 
   /// 设置消息监听器

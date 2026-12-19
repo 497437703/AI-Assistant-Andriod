@@ -16,6 +16,7 @@ import 'package:flutter/foundation.dart';
 import 'dart:io';
 import 'dart:ui';
 import 'package:ai_assistant/utils/audio_util.dart';
+import 'package:ai_assistant/services/voice_preference.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
 
 // 是否启用调试工具
@@ -102,6 +103,9 @@ void main() async {
   } catch (e) {
     print('音频系统初始化失败: $e');
   }
+
+  // 连接小智之前读出说话语言，hello 里才会带上。
+  await VoicePreference.load();
 
   // 初始化配置管理
   final configProvider = ConfigProvider();

@@ -8,6 +8,7 @@ import 'package:ai_assistant/models/dify_config.dart';
 import 'package:ai_assistant/models/minimax_config.dart';
 import 'package:ai_assistant/widgets/settings_section.dart';
 import 'package:ai_assistant/widgets/wake_word_tile.dart';
+import 'package:ai_assistant/widgets/voice_language_tile.dart';
 import 'package:ai_assistant/services/dify_service.dart';
 
 // 引入main.dart中定义的常量
@@ -205,6 +206,12 @@ class _SettingsScreenState extends State<SettingsScreen>
               title: '唤醒词',
               subtitle: '说一次后可以连续对话。说「结束」或「再见」，或回到时钟，就会退出。',
               child: WakeWordTile(onSaved: widget.onWakePhraseSaved),
+            ),
+            _buildCard(
+              title: '说话语言',
+              subtitle:
+                  '可选普通话或 Standard English。本机不合成声音，只在连接小智时把 language 放进 hello：普通话是 zh-CN，英语是 en-US。服务器认这个字段才会换语言；不认的话，仍用服务器原来的音色。',
+              child: const VoiceLanguageTile(),
             ),
             _buildCard(
               title: '外观',

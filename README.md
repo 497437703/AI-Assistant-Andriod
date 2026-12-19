@@ -8,6 +8,8 @@
 > 这是 [TOM88812/xiaozhi-android-client](https://github.com/TOM88812/xiaozhi-android-client) 的分支，按联想智能屏（Lenovo Smart Display，10 寸横屏，Android 8.1）改成了深色时钟音箱主页，并加上天气、日历和离线中文唤醒。许可证仍是 Apache-2.0，见 [LICENSE](./LICENSE)。
 >
 > This is a fork of [TOM88812/xiaozhi-android-client](https://github.com/TOM88812/xiaozhi-android-client), customized for a 10-inch landscape Lenovo Smart Display (Android 8.1). License remains Apache-2.0.
+>
+> 设置 → 通用 → 说话语言可以选择普通话（`zh-CN`）或 Standard English（`en-US`）。本机不合成语音，只在连接小智时把 `language` 放进 hello。服务器认这个字段才会换语言；不认的话，播放的仍是服务器原来的音色。
 
 <h1 align="center">小智 AI 助手 · 全端客户端</h1>
 

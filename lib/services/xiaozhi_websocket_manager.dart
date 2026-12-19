@@ -5,6 +5,7 @@ import 'package:web_socket_channel/status.dart' as status;
 // 尝试导入io.dart，但在web平台会抛出异常
 import 'package:web_socket_channel/io.dart'
     if (dart.library.html) 'package:web_socket_channel/html.dart';
+import 'package:ai_assistant/utils/voice_language.dart';
 
 /// 小智WebSocket事件类型
 enum XiaozhiEventType { connected, disconnected, message, error, binaryMessage }
@@ -24,6 +25,9 @@ typedef XiaozhiWebSocketListener = void Function(XiaozhiEvent event);
 class XiaozhiWebSocketManager {
   static const String TAG = "XiaozhiWebSocket";
   static const int RECONNECT_DELAY = 3000; // 3秒后重连
+
+  /// Spoken-language request included in the next hello. Default Mandarin.
+  static String preferredLanguage = voiceMandarin;
 
   WebSocketChannel? _channel;
   String? _serverUrl;
@@ -183,19 +187,15 @@ class XiaozhiWebSocketManager {
 
   /// 发送Hello消息
   void _sendHelloMessage() {
-    final hello = {
-      "type": "hello",
-      "version": 1,
-      "transport": "websocket",
-      "audio_params": {
-        "format": "opus",
-        "sample_rate": 16000,
-        "channels": 1,
-        "frame_duration": 60,
-      },
-    };
+    sendHello();
+  }
 
-    sendMessage(jsonEncode(hello));
+  /// Sends the connection hello, including the saved spoken language.
+  ///
+  /// Playback is still the server's Opus. `language` asks for zh-CN or en-US.
+  /// Servers that do not read this field keep their configured voice.
+  void sendHello() {
+    sendMessage(jsonEncode(xiaozhiHello(preferredLanguage)));
   }
 
   /// 发送文本消息

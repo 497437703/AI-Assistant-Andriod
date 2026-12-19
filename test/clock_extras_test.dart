@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:ai_assistant/utils/kws_keywords.dart';
 import 'package:ai_assistant/utils/speech_expression.dart';
+import 'package:ai_assistant/utils/voice_language.dart';
 import 'package:ai_assistant/utils/stop_phrase.dart';
 import 'package:ai_assistant/utils/weather_text.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -70,6 +71,22 @@ void main() {
     expect(emotionIn('别担心，我陪着你'), SpeechFace.caring);
     expect(emotionIn('让我想想'), SpeechFace.thinking);
     expect(emotionIn('现在去厨房'), isNull);
+  });
+
+  test('spoken language is a hello request, not a local voice', () {
+    expect(normalizeVoiceLanguage('en-US'), voiceEnglish);
+    expect(normalizeVoiceLanguage('zh-CN'), voiceMandarin);
+    expect(normalizeVoiceLanguage('fr'), voiceMandarin);
+    expect(normalizeVoiceLanguage(null), voiceMandarin);
+
+    final mandarin = xiaozhiHello(voiceMandarin);
+    final english = xiaozhiHello(voiceEnglish);
+    expect(mandarin['language'], 'zh-CN');
+    expect(english['language'], 'en-US');
+    expect(english['type'], 'hello');
+    expect((english['audio_params'] as Map)['format'], 'opus');
+    expect(voiceLanguageLabel(voiceEnglish), 'Standard English');
+    expect(voiceLanguageLabel(voiceMandarin), '普通话');
   });
 
   test('open-meteo weather codes have short chinese labels', () {
