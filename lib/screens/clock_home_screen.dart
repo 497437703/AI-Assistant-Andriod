@@ -1,14 +1,22 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ai_assistant/models/conversation.dart';
 import 'package:ai_assistant/providers/config_provider.dart';
 import 'package:ai_assistant/providers/conversation_provider.dart';
 import 'package:ai_assistant/screens/chat_screen.dart';
 import 'package:ai_assistant/screens/home_screen.dart';
 import 'package:ai_assistant/screens/settings_screen.dart';
+import 'package:ai_assistant/services/agenda_store.dart';
+import 'package:ai_assistant/services/wake_bus.dart';
+import 'package:ai_assistant/services/wake_word_service.dart';
+import 'package:ai_assistant/services/weather_client.dart';
+import 'package:ai_assistant/utils/audio_util.dart';
 
 /// Full-screen clock for a landscape smart display.
 ///
@@ -16,6 +24,11 @@ import 'package:ai_assistant/screens/settings_screen.dart';
 /// This screen only decides when that conversation is on screen.
 class ClockHomeScreen extends StatefulWidget {
   const ClockHomeScreen({super.key});
+
+  /// Widget tests turn this off so the clock does not open the network,
+  /// microphone, or native wake library.
+  @visibleForTesting
+  static bool startBackgroundServices = true;
 
   @override
   State<ClockHomeScreen> createState() => _ClockHomeScreenState();
@@ -26,30 +39,158 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
   static const Color _background = Color(0xFF0E1116);
   static const Duration _idleAfter = Duration(seconds: 60);
 
+  static const _cityKey = 'clock_weather_city';
+  static const _weatherKey = 'clock_weather_cache';
+
   bool _engaged = false;
   bool _resolving = false;
   bool _holdTalking = false;
   Conversation? _conversation;
   Timer? _idleTimer;
+  Timer? _weatherTimer;
+
+  final WakeBus _wakeBus = WakeBus();
+  final WeatherClient _weatherClient = WeatherClient();
+  final AgendaStore _agenda = AgendaStore();
+  late final WakeWordService _wake;
+
+  String _city = '上海';
+  WeatherNow? _weather;
+  bool _weatherFailed = false;
+  List<AgendaEvent> _events = const <AgendaEvent>[];
 
   @override
   void initState() {
     super.initState();
+    _wake = WakeWordService(onDetected: _onWakeDetected);
+    _wake.addListener(_onWakeChanged);
+    AudioUtil.onPlaybackStarted = () {
+      _wake.pauseMic();
+    };
+    AudioUtil.onPlaybackIdle = () {
+      if (!_holdTalking) {
+        _wake.scheduleResume(isPlaying: () => AudioUtil.isPlaying);
+      }
+    };
     WidgetsBinding.instance.addObserver(this);
     _applyClockChrome();
+    if (ClockHomeScreen.startBackgroundServices) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _bootstrap();
+      });
+    }
   }
 
   @override
   void dispose() {
     _idleTimer?.cancel();
+    _weatherTimer?.cancel();
+    _wake.removeListener(_onWakeChanged);
+    _wake.dispose();
+    _wakeBus.dispose();
+    _weatherClient.close();
+    if (AudioUtil.onPlaybackStarted != null) {
+      AudioUtil.onPlaybackStarted = null;
+    }
+    if (AudioUtil.onPlaybackIdle != null) {
+      AudioUtil.onPlaybackIdle = null;
+    }
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _onWakeChanged() {
+    _wakeBus.update(engineReady: _wake.ready, phrase: _wake.phrase);
+    if (mounted) setState(() {});
+  }
+
+  void _onWakeDetected() {
+    unawaited(() async {
+      await _wake.pauseMic();
+      _wakeBus.requestListen();
+      if (!mounted || _engaged) return;
+      await _engage();
+    }());
+  }
+
+  Future<void> _bootstrap() async {
+    await _loadCity();
+    await _loadWeatherCache();
+    if (mounted) setState(() {});
+    await _refreshWeather();
+    await _refreshAgenda(requestPermission: false);
+    _weatherTimer?.cancel();
+    _weatherTimer = Timer.periodic(const Duration(minutes: 30), (_) {
+      _refreshWeather();
+      _refreshAgenda(requestPermission: false);
+    });
+    await _wake.start();
+  }
+
+  Future<void> _loadCity() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_cityKey)?.trim();
+    if (saved != null && saved.isNotEmpty) {
+      _city = saved;
+    }
+  }
+
+  Future<void> _loadWeatherCache() async {
+    final prefs = await SharedPreferences.getInstance();
+    final cached = WeatherNow.tryParse(prefs.getString(_weatherKey) ?? '');
+    if (cached != null && cached.query == _city) {
+      _weather = cached;
+    }
+  }
+
+  Future<void> _refreshWeather() async {
+    try {
+      final now = await _weatherClient.fetch(_city);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_weatherKey, jsonEncode(now.toJson()));
+      if (!mounted) return;
+      setState(() {
+        _weather = now;
+        _weatherFailed = false;
+      });
+    } catch (error) {
+      debugPrint('天气获取失败: $error');
+      if (!mounted) return;
+      setState(() => _weatherFailed = _weather == null);
+    }
+  }
+
+  Future<void> _refreshAgenda({required bool requestPermission}) async {
+    if (requestPermission) {
+      try {
+        final status = await Permission.calendarFullAccess.status;
+        if (!status.isGranted) {
+          await Permission.calendarFullAccess.request();
+        }
+      } catch (_) {}
+    }
+    final local = await _agenda.loadLocal();
+    final device = await _agenda.loadDevice();
+    final today = DateTime.now();
+    bool sameDay(DateTime time) =>
+        time.year == today.year &&
+        time.month == today.month &&
+        time.day == today.day;
+    final merged = <AgendaEvent>[
+      ...local.where((event) => sameDay(event.start)),
+      ...device,
+    ]..sort((a, b) => a.start.compareTo(b.start));
+    if (!mounted) return;
+    setState(() => _events = merged);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _applyClockChrome();
+      if (ClockHomeScreen.startBackgroundServices) {
+        _refreshAgenda(requestPermission: false);
+      }
     }
   }
 
@@ -108,6 +249,7 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
       _holdTalking = false;
       _resolving = false;
     });
+    _wake.scheduleResume(isPlaying: () => AudioUtil.isPlaying);
   }
 
   Future<void> _engage() async {
@@ -228,6 +370,36 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
                       () =>
                           Navigator.of(context).pop(_IdleAction.conversations),
                 ),
+                ListTile(
+                  leading: const Icon(
+                    Icons.cloud_outlined,
+                    color: Color(0xFFE8EAED),
+                  ),
+                  title: const Text(
+                    '天气城市',
+                    style: TextStyle(color: Color(0xFFE8EAED), fontSize: 18),
+                  ),
+                  onTap: () => Navigator.of(context).pop(_IdleAction.city),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.mic_none, color: Color(0xFFE8EAED)),
+                  title: const Text(
+                    '唤醒词',
+                    style: TextStyle(color: Color(0xFFE8EAED), fontSize: 18),
+                  ),
+                  onTap: () => Navigator.of(context).pop(_IdleAction.wake),
+                ),
+                ListTile(
+                  leading: const Icon(
+                    Icons.event_note_outlined,
+                    color: Color(0xFFE8EAED),
+                  ),
+                  title: const Text(
+                    '今天的安排',
+                    style: TextStyle(color: Color(0xFFE8EAED), fontSize: 18),
+                  ),
+                  onTap: () => Navigator.of(context).pop(_IdleAction.agenda),
+                ),
                 const SizedBox(height: 8),
               ],
             ),
@@ -237,11 +409,332 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
     );
 
     if (!mounted || action == null) return;
-    if (action == _IdleAction.settings) {
-      await _openSettings();
-    } else {
-      await _openConversationList();
+    switch (action) {
+      case _IdleAction.settings:
+        await _openSettings();
+      case _IdleAction.conversations:
+        await _openConversationList();
+      case _IdleAction.city:
+        await _editCity();
+      case _IdleAction.wake:
+        await _editWakeWord();
+      case _IdleAction.agenda:
+        await _showAgenda();
     }
+  }
+
+  Future<String?> _askText({
+    required String title,
+    required String initial,
+    String? help,
+  }) async {
+    final controller = TextEditingController(text: initial);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        return Dialog(
+          backgroundColor: const Color(0xFF1A1E27),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: Color(0xFFE8EAED),
+                      fontSize: 20,
+                    ),
+                  ),
+                  if (help != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      help,
+                      style: const TextStyle(
+                        color: Color(0xFF9AA0A6),
+                        fontSize: 14,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: controller,
+                    autofocus: true,
+                    style: const TextStyle(
+                      color: Color(0xFFF4F1EA),
+                      fontSize: 18,
+                    ),
+                    cursorColor: const Color(0xFFE8EAED),
+                    decoration: const InputDecoration(
+                      enabledBorder: UnderlineInputBorder(
+                        borderSide: BorderSide(color: Color(0xFF3C414B)),
+                      ),
+                      focusedBorder: UnderlineInputBorder(
+                        borderSide: BorderSide(color: Color(0xFFE8EAED)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text(
+                          '取消',
+                          style: TextStyle(color: Color(0xFF9AA0A6)),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed:
+                            () => Navigator.of(
+                              context,
+                            ).pop(controller.text.trim()),
+                        child: const Text(
+                          '确定',
+                          style: TextStyle(color: Color(0xFFE8EAED)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    controller.dispose();
+    return result;
+  }
+
+  Future<void> _editCity() async {
+    final city = await _askText(
+      title: '天气城市',
+      initial: _city,
+      help: '使用公开的 Open-Meteo，不需要定位。',
+    );
+    if (city == null || city.isEmpty || !mounted) return;
+    setState(() {
+      _city = city;
+      _weather = null;
+      _weatherFailed = false;
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_cityKey, city);
+    await _refreshWeather();
+  }
+
+  Future<void> _editWakeWord() async {
+    final phrase = await _askText(
+      title: '唤醒词',
+      initial: _wake.phrase,
+      help: '请用中文，例如「小智」。这个离线模型只认中文拼音。',
+    );
+    if (phrase == null || phrase.isEmpty || !mounted) return;
+    final error = await _wake.updatePhrase(phrase);
+    if (!mounted || error == null) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFF1A1E27),
+          title: const Text('唤醒词', style: TextStyle(color: Color(0xFFE8EAED))),
+          content: Text(
+            error,
+            style: const TextStyle(color: Color(0xFFB7BCC4)),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text(
+                '知道了',
+                style: TextStyle(color: Color(0xFFE8EAED)),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _showAgenda() async {
+    await _refreshAgenda(requestPermission: true);
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setLocal) {
+            return Dialog(
+              backgroundColor: const Color(0xFF1A1E27),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: 460,
+                  maxHeight: 520,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(24, 20, 24, 4),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '今天的安排',
+                          style: TextStyle(
+                            color: Color(0xFFE8EAED),
+                            fontSize: 20,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+                      child: Text(
+                        '没有日历应用时，添加的内容只存在这台设备上。',
+                        style: TextStyle(
+                          color: Color(0xFF9AA0A6),
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                    Flexible(
+                      child:
+                          _events.isEmpty
+                              ? const Padding(
+                                padding: EdgeInsets.all(24),
+                                child: Text(
+                                  '今天没有安排',
+                                  style: TextStyle(
+                                    color: Color(0xFFB7BCC4),
+                                    fontSize: 18,
+                                  ),
+                                ),
+                              )
+                              : ListView(
+                                shrinkWrap: true,
+                                children: [
+                                  for (final event in _events)
+                                    ListTile(
+                                      title: Text(
+                                        '${_hhmm(event.start)}  ${event.title}',
+                                        style: const TextStyle(
+                                          color: Color(0xFFF4F1EA),
+                                          fontSize: 18,
+                                        ),
+                                      ),
+                                      subtitle:
+                                          event.local
+                                              ? null
+                                              : const Text(
+                                                '设备日历',
+                                                style: TextStyle(
+                                                  color: Color(0xFF9AA0A6),
+                                                ),
+                                              ),
+                                      trailing:
+                                          event.local
+                                              ? IconButton(
+                                                tooltip: '删除',
+                                                onPressed: () async {
+                                                  await _agenda.remove(
+                                                    event.id,
+                                                  );
+                                                  await _refreshAgenda(
+                                                    requestPermission: false,
+                                                  );
+                                                  setLocal(() {});
+                                                },
+                                                icon: const Icon(
+                                                  Icons.close,
+                                                  color: Color(0xFF9AA0A6),
+                                                ),
+                                              )
+                                              : null,
+                                    ),
+                                ],
+                              ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TextButton(
+                            onPressed: () => Navigator.of(dialogContext).pop(),
+                            child: const Text(
+                              '关闭',
+                              style: TextStyle(color: Color(0xFF9AA0A6)),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () async {
+                              await _addLocalEvent();
+                              setLocal(() {});
+                            },
+                            child: const Text(
+                              '添加',
+                              style: TextStyle(color: Color(0xFFE8EAED)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _addLocalEvent() async {
+    final title = await _askText(
+      title: '添加安排',
+      initial: '',
+      help: '记在这台设备上，不写入系统日历。',
+    );
+    if (title == null || title.isEmpty || !mounted) return;
+    final now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: now.subtract(const Duration(days: 1)),
+      lastDate: now.add(const Duration(days: 365)),
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(now),
+    );
+    if (time == null || !mounted) return;
+    await _agenda.add(
+      title: title,
+      start: DateTime(date.year, date.month, date.day, time.hour, time.minute),
+    );
+    await _refreshAgenda(requestPermission: false);
+  }
+
+  String _hhmm(DateTime time) =>
+      '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+
+  String get _idleHint {
+    if (_wake.ready) return '说「${_wake.phrase}」唤醒';
+    if (_wake.preparing) return '正在准备唤醒';
+    return '轻触屏幕';
   }
 
   @override
@@ -282,26 +775,118 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
     return SafeArea(
       child: Stack(
         children: [
-          const Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: _LiveClock(compact: false),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(36, 12, 48, 64),
+            child: Row(
+              children: [
+                const Expanded(
+                  flex: 6,
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: _LiveClock(compact: false),
+                    ),
+                  ),
+                ),
+                Expanded(flex: 5, child: _buildSideInfo()),
+              ],
             ),
           ),
-          const Align(
-            alignment: Alignment(0, 0.72),
+          Align(
+            alignment: const Alignment(0, 0.78),
             child: Text(
-              '轻触屏幕',
-              style: TextStyle(
+              _idleHint,
+              style: const TextStyle(
+                fontFamily: 'NotoSansSC',
                 color: Color(0xFF8B919A),
                 fontSize: 18,
-                letterSpacing: 3,
+                letterSpacing: 1.5,
                 fontWeight: FontWeight.w400,
               ),
             ),
           ),
+          if (_wake.error != null)
+            Align(
+              alignment: const Alignment(0, 0.94),
+              child: Text(
+                _wake.error!,
+                style: const TextStyle(
+                  fontFamily: 'NotoSansSC',
+                  color: Color(0xFF6E747C),
+                  fontSize: 14,
+                ),
+              ),
+            ),
         ],
       ),
+    );
+  }
+
+  Widget _buildSideInfo() {
+    final weather = _weather;
+    final temperature = weather == null ? '—°' : '${weather.temperatureC}°';
+    final summary = weather?.summary ?? (_weatherFailed ? '天气暂时没有' : '天气稍后显示');
+    final place = weather?.place ?? _city;
+    final shown = _events.take(3);
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          temperature,
+          style: const TextStyle(
+            fontFamily: 'NotoSansSC',
+            color: Color(0xFFF4F1EA),
+            fontSize: 72,
+            height: 1,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          '$summary  ·  $place',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontFamily: 'NotoSansSC',
+            color: Color(0xFFB7BCC4),
+            fontSize: 22,
+          ),
+        ),
+        const SizedBox(height: 28),
+        const Text(
+          '今天',
+          style: TextStyle(
+            fontFamily: 'NotoSansSC',
+            color: Color(0xFF8B919A),
+            fontSize: 16,
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (_events.isEmpty)
+          const Text(
+            '今天没有安排',
+            style: TextStyle(
+              fontFamily: 'NotoSansSC',
+              color: Color(0xFFB7BCC4),
+              fontSize: 20,
+            ),
+          )
+        else
+          for (final event in shown)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                '${_hhmm(event.start)}   ${event.title}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontFamily: 'NotoSansSC',
+                  color: Color(0xFFF4F1EA),
+                  fontSize: 22,
+                ),
+              ),
+            ),
+      ],
     );
   }
 
@@ -375,7 +960,7 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
               ),
               const SizedBox(height: 12),
               const Text(
-                '在设置里填写原来的 WebSocket 地址。按住说话仍会连到这个服务。',
+                '在设置里填写原来的 WebSocket 地址。说唤醒词或按住说话，都会连到这个服务。',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Color(0xFF9AA0A6),
@@ -401,16 +986,23 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
       key: ValueKey(conversation.id),
       conversation: conversation,
       kioskMode: true,
+      wakeBus: _wakeBus,
+      prepareMicrophone: _wake.pauseMic,
       onUserActivity: _scheduleIdle,
       onRecordingChanged: (recording) {
         _holdTalking = recording;
-        if (recording) _scheduleIdle();
+        if (recording) {
+          _wake.pauseMic();
+          _scheduleIdle();
+        } else {
+          _wake.scheduleResume(isPlaying: () => AudioUtil.isPlaying);
+        }
       },
     );
   }
 }
 
-enum _IdleAction { settings, conversations }
+enum _IdleAction { settings, conversations, city, wake, agenda }
 
 class _LiveClock extends StatefulWidget {
   const _LiveClock({required this.compact});

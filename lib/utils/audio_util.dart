@@ -24,6 +24,16 @@ class AudioUtil {
   static bool _isPlayerInitialized = false;
   static bool _isRecording = false;
   static bool _isPlaying = false;
+  static Timer? _playbackTail;
+
+  /// Raw PCM16 frames while Xiaozhi is recording. Used for end-of-speech.
+  static void Function(Uint8List pcm)? onPcmFrame;
+
+  /// Fired when playback has been quiet for a short tail.
+  static void Function()? onPlaybackIdle;
+
+  /// Fired when a new playback stretch starts, so the wake mic can close.
+  static void Function()? onPlaybackStarted;
   static final StreamController<Uint8List> _audioStreamController =
       StreamController<Uint8List>.broadcast();
   static String? _tempFilePath;
@@ -171,6 +181,7 @@ class AudioUtil {
 
       // 直接发送到播放器
       if (_pcmPlayer != null) {
+        _markPlaying();
         await _pcmPlayer!.feed(pcmBytes);
       }
     } catch (e) {
@@ -182,8 +193,22 @@ class AudioUtil {
     }
   }
 
+  static void _markPlaying() {
+    final wasPlaying = _isPlaying;
+    _isPlaying = true;
+    if (!wasPlaying) onPlaybackStarted?.call();
+    _playbackTail?.cancel();
+    // The PCM player buffers past the last feed. Wait before reopening the mic.
+    _playbackTail = Timer(const Duration(milliseconds: 2500), () {
+      _isPlaying = false;
+      onPlaybackIdle?.call();
+    });
+  }
+
   /// 停止播放
   static Future<void> stopPlaying() async {
+    _playbackTail?.cancel();
+    _isPlaying = false;
     if (_pcmPlayer != null) {
       try {
         await _pcmPlayer!.stop();
@@ -244,6 +269,7 @@ class AudioUtil {
         stream.listen(
           (data) async {
             if (data.isNotEmpty && data.length % 2 == 0) {
+              onPcmFrame?.call(data);
               final opusData = await encodeToOpus(data);
               if (opusData != null) {
                 _audioStreamController.add(opusData);

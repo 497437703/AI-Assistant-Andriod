@@ -12,6 +12,11 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
+    ClockHomeScreen.startBackgroundServices = false;
+  });
+
+  tearDown(() {
+    ClockHomeScreen.startBackgroundServices = true;
   });
 
   testWidgets('clock is the idle home, conversation waits for a tap', (
@@ -31,6 +36,9 @@ void main() {
 
     expect(find.byType(ClockHomeScreen), findsOneWidget);
     expect(find.text('轻触屏幕'), findsOneWidget);
+    expect(find.text('上海'), findsNothing);
+    expect(find.textContaining('上海'), findsOneWidget);
+    expect(find.text('今天没有安排'), findsOneWidget);
     expect(find.text('按住说话'), findsNothing);
     expect(find.textContaining(':'), findsWidgets);
 

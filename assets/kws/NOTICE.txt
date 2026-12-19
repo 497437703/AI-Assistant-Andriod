@@ -1,0 +1,6 @@
+sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01-mobile
+Apache License 2.0
+https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01-mobile.tar.bz2
+
+This directory keeps the int8 encoder, the fp32 decoder, the int8 joiner,
+and tokens.txt. The larger fp32 encoder and the test wavs are not included.

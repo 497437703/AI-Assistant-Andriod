@@ -17,7 +17,10 @@ import 'package:ai_assistant/services/xiaozhi_service.dart';
 import 'package:ai_assistant/services/minimax_service.dart';
 import 'package:ai_assistant/widgets/message_bubble.dart';
 import 'package:ai_assistant/screens/voice_call_screen.dart';
+import 'package:ai_assistant/services/wake_bus.dart';
+import 'package:ai_assistant/utils/audio_util.dart';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:async';
 import 'package:path_provider/path_provider.dart';
 
@@ -30,12 +33,20 @@ class ChatScreen extends StatefulWidget {
   final VoidCallback? onUserActivity;
   final ValueChanged<bool>? onRecordingChanged;
 
+  /// When the on-device wake engine is ready, hold-to-talk is hidden.
+  final WakeBus? wakeBus;
+
+  /// Stops the wake microphone before Xiaozhi opens the recorder.
+  final Future<void> Function()? prepareMicrophone;
+
   const ChatScreen({
     super.key,
     required this.conversation,
     this.kioskMode = false,
     this.onUserActivity,
     this.onRecordingChanged,
+    this.wakeBus,
+    this.prepareMicrophone,
   });
 
   @override
@@ -63,6 +74,15 @@ class _ChatScreenState extends State<ChatScreen> {
   double _minWaveHeight = 5.0;
   double _maxWaveHeight = 30.0;
   final Random _random = Random();
+  bool _autoTurn = false;
+  bool _endingTurn = false;
+  bool _stoppingTurn = false;
+  bool _heardSpeech = false;
+  DateTime? _turnStarted;
+  DateTime? _lastVoice;
+
+  bool get _wakeDriven =>
+      widget.kioskMode && (widget.wakeBus?.engineReady ?? false);
 
   SystemUiOverlayStyle get _overlayStyle =>
       widget.kioskMode
@@ -90,6 +110,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    widget.wakeBus?.addListener(_onWakeBus);
 
     // 设置状态栏为透明。时钟界面用浅色图标，普通会话保持深色图标。
     SystemChrome.setSystemUIOverlayStyle(_overlayStyle);
@@ -172,8 +193,17 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
+  void _onWakeBus() {
+    if (mounted) setState(() {});
+    _consumeWakeRequest();
+  }
+
   @override
   void dispose() {
+    widget.wakeBus?.removeListener(_onWakeBus);
+    if (AudioUtil.onPcmFrame == _onPcmFrame) {
+      AudioUtil.onPcmFrame = null;
+    }
     _textController.dispose();
     _scrollController.dispose();
     // 取消所有定时器
@@ -213,6 +243,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (mounted) {
       setState(() {});
     }
+    await _consumeWakeRequest();
   }
 
   // 处理小智消息
@@ -748,7 +779,11 @@ class _ChatScreenState extends State<ChatScreen> {
         if (messages.isEmpty) {
           return Center(
             child: Text(
-              widget.kioskMode ? '按住下方按钮说话' : '开始新对话',
+              widget.kioskMode
+                  ? (_wakeDriven
+                      ? '说「${widget.wakeBus!.phrase}」开始'
+                      : '按住下方按钮说话')
+                  : '开始新对话',
               style: TextStyle(
                 color:
                     widget.kioskMode
@@ -936,6 +971,9 @@ class _ChatScreenState extends State<ChatScreen> {
   // 语音输入区域
   Widget _buildVoiceInputArea() {
     final bool kiosk = widget.kioskMode;
+    if (_wakeDriven) {
+      return _buildWakeStatusBar();
+    }
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -1147,6 +1185,111 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  Widget _buildWakeStatusBar() {
+    final phrase = widget.wakeBus?.phrase ?? '小智';
+    final label = _isRecording ? '正在听' : '说「$phrase」继续';
+    return Container(
+      width: double.infinity,
+      color: const Color(0xFF0E1116),
+      padding: EdgeInsets.only(
+        left: 16,
+        top: 12,
+        right: 16,
+        bottom: 16 + MediaQuery.of(context).padding.bottom,
+      ),
+      child: Text(
+        label,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          color: Color(0xFF8B919A),
+          fontSize: 20,
+          letterSpacing: 1,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _consumeWakeRequest() async {
+    final bus = widget.wakeBus;
+    if (bus == null || !bus.takePending()) return;
+    if (!mounted) return;
+    if (_xiaozhiService == null || !_xiaozhiService!.isConnected) {
+      bus.pending = true;
+      return;
+    }
+    await _beginAutoListen();
+  }
+
+  Future<void> _beginAutoListen() async {
+    if (_autoTurn || _isRecording || _stoppingTurn) return;
+    if (_xiaozhiService == null || !_xiaozhiService!.isConnected) return;
+    setState(() {
+      _isRecording = true;
+      _isVoiceInputMode = true;
+      _autoTurn = true;
+      _endingTurn = false;
+      _heardSpeech = false;
+      _turnStarted = DateTime.now();
+      _lastVoice = null;
+    });
+    _emitRecording(true);
+    try {
+      await widget.prepareMicrophone?.call();
+      AudioUtil.onPcmFrame = _onPcmFrame;
+      await _xiaozhiService!.startListening();
+    } catch (e) {
+      AudioUtil.onPcmFrame = null;
+      _autoTurn = false;
+      print('唤醒后开始录音失败: $e');
+      if (!mounted) return;
+      setState(() {
+        _isRecording = false;
+      });
+      _emitRecording(false);
+    }
+  }
+
+  void _onPcmFrame(Uint8List pcm) {
+    if (!_autoTurn || _endingTurn) return;
+    final started = _turnStarted;
+    if (started == null) return;
+    final now = DateTime.now();
+    if (now.difference(started) < const Duration(milliseconds: 350)) return;
+
+    if (_rms(pcm) > 0.015) {
+      _heardSpeech = true;
+      _lastVoice = now;
+    }
+    final silentFor =
+        _lastVoice == null ? Duration.zero : now.difference(_lastVoice!);
+    final tooLong = now.difference(started) > const Duration(seconds: 20);
+    final endSilence =
+        _heardSpeech && silentFor > const Duration(milliseconds: 1200);
+    final nothing =
+        !_heardSpeech && now.difference(started) > const Duration(seconds: 6);
+    if (tooLong || endSilence || nothing) {
+      _endingTurn = true;
+      Future<void>(() {
+        if (mounted) _stopRecording();
+      });
+    }
+  }
+
+  double _rms(Uint8List pcm) {
+    final samples = pcm.length ~/ 2;
+    if (samples == 0) return 0;
+    final view = ByteData.sublistView(pcm);
+    var sum = 0.0;
+    var count = 0;
+    for (var i = 0; i < samples; i += 4) {
+      final sample = view.getInt16(i * 2, Endian.little) / 32768.0;
+      sum += sample * sample;
+      count++;
+    }
+    if (count == 0) return 0;
+    return math.sqrt(sum / count);
+  }
+
   // 开始录音
   void _startRecording() async {
     if (widget.conversation.type != ConversationType.xiaozhi ||
@@ -1163,6 +1306,7 @@ class _ChatScreenState extends State<ChatScreen> {
       HapticFeedback.mediumImpact();
 
       // 开始录音
+      await widget.prepareMicrophone?.call();
       await _xiaozhiService!.startListening();
     } catch (e) {
       print('开始录音失败: $e');
@@ -1177,6 +1321,12 @@ class _ChatScreenState extends State<ChatScreen> {
 
   // 停止录音并发送
   void _stopRecording() async {
+    if (_stoppingTurn) return;
+    _stoppingTurn = true;
+    _autoTurn = false;
+    if (AudioUtil.onPcmFrame == _onPcmFrame) {
+      AudioUtil.onPcmFrame = null;
+    }
     try {
       setState(() {
         _isLoading = true;
@@ -1202,9 +1352,12 @@ class _ChatScreenState extends State<ChatScreen> {
         _isVoiceInputMode = false;
       });
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      _stoppingTurn = false;
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
