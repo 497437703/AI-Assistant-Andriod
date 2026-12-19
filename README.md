@@ -5,6 +5,10 @@
   <a href="./yuandan-update.md">元旦更新</a>
 </div>
 
+> 这是 [TOM88812/xiaozhi-android-client](https://github.com/TOM88812/xiaozhi-android-client) 的分支，按联想智能屏（Lenovo Smart Display，10 寸横屏，Android 8.1）改成了深色时钟音箱主页，并加上天气、日历和离线中文唤醒。许可证仍是 Apache-2.0，见 [LICENSE](./LICENSE)。
+>
+> This is a fork of [TOM88812/xiaozhi-android-client](https://github.com/TOM88812/xiaozhi-android-client), customized for a 10-inch landscape Lenovo Smart Display (Android 8.1). License remains Apache-2.0.
+
 <h1 align="center">小智 AI 助手 · 全端客户端</h1>
 
 <p align="center">

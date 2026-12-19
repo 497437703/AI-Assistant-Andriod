@@ -4,6 +4,8 @@
   <a href="./README_VI.md">Tiếng Việt</a>
 </div>
 
+> This is a fork of [TOM88812/xiaozhi-android-client](https://github.com/TOM88812/xiaozhi-android-client), customized for a 10-inch landscape Lenovo Smart Display (Android 8.1). License remains Apache-2.0.
+
 # Xiaozhi AI Assistant Android / iOS Client
 <p align="center">
   <a href="https://github.com/TOM88812/xiaozhi-android-client/releases/latest">
