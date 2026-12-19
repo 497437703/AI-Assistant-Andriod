@@ -202,6 +202,11 @@ class _SettingsScreenState extends State<SettingsScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildCard(
+              title: '唤醒词',
+              subtitle: '说一次后可以连续对话。说「结束」或「再见」，或回到时钟，就会退出。',
+              child: WakeWordTile(onSaved: widget.onWakePhraseSaved),
+            ),
+            _buildCard(
               title: '外观',
               subtitle: '调整应用的外观设置',
               child: Column(
@@ -269,11 +274,6 @@ class _SettingsScreenState extends State<SettingsScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildCard(
-                title: '唤醒词',
-                subtitle: '说一次后可以连续对话。说「结束」或「再见」，或回到时钟，就会退出。',
-                child: WakeWordTile(onSaved: widget.onWakePhraseSaved),
-              ),
               _buildCard(
                 title: 'Dify API配置',
                 subtitle: '配置并管理多个Dify API服务',

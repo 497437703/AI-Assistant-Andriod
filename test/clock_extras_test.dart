@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:ai_assistant/utils/kws_keywords.dart';
+import 'package:ai_assistant/utils/speech_expression.dart';
 import 'package:ai_assistant/utils/stop_phrase.dart';
 import 'package:ai_assistant/utils/weather_text.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +32,44 @@ void main() {
     expect(isConversationStopPhrase('小智再见'), isTrue);
     expect(isConversationStopPhrase('今天停止下雨吗'), isFalse);
     expect(isConversationStopPhrase('帮我结束这份报告的摘要'), isFalse);
+  });
+
+  test('the face follows what is being said', () {
+    expect(
+      faceForSpeech(
+        listening: true,
+        speaking: false,
+        inSession: true,
+        spokenText: '今天天气真好',
+        heardText: '',
+      ),
+      SpeechFace.listening,
+    );
+    expect(
+      faceForSpeech(
+        listening: false,
+        speaking: false,
+        inSession: true,
+        spokenText: '',
+        heardText: '现在几点',
+      ),
+      SpeechFace.thinking,
+    );
+    expect(
+      faceForSpeech(
+        listening: false,
+        speaking: true,
+        inSession: true,
+        spokenText: '太好了，恭喜你',
+        heardText: '我难过',
+      ),
+      SpeechFace.happy,
+    );
+    expect(emotionIn('对不起，让你失望了'), SpeechFace.sad);
+    expect(emotionIn('哇，居然是这样'), SpeechFace.surprised);
+    expect(emotionIn('别担心，我陪着你'), SpeechFace.caring);
+    expect(emotionIn('让我想想'), SpeechFace.thinking);
+    expect(emotionIn('现在去厨房'), isNull);
   });
 
   test('open-meteo weather codes have short chinese labels', () {

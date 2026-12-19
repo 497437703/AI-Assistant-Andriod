@@ -16,6 +16,7 @@ import 'package:ai_assistant/services/dify_service.dart';
 import 'package:ai_assistant/services/xiaozhi_service.dart';
 import 'package:ai_assistant/services/minimax_service.dart';
 import 'package:ai_assistant/widgets/message_bubble.dart';
+import 'package:ai_assistant/widgets/speaker_character.dart';
 import 'package:ai_assistant/screens/voice_call_screen.dart';
 import 'package:ai_assistant/services/wake_bus.dart';
 import 'package:ai_assistant/utils/audio_util.dart';
@@ -628,7 +629,9 @@ class _ChatScreenState extends State<ChatScreen> {
         children: [
           if (widget.conversation.type == ConversationType.xiaozhi)
             _buildXiaozhiInfo(),
-          Expanded(child: _buildMessageList()),
+          Expanded(
+            child: widget.kioskMode ? _buildSpeakerStage() : _buildMessageList(),
+          ),
           _buildInputArea(),
         ],
       ),
@@ -788,6 +791,31 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _buildSpeakerStage() {
+    return Consumer<ConversationProvider>(
+      builder: (context, provider, _) {
+        final messages = provider.getMessages(widget.conversation.id);
+        var spoken = '';
+        var heard = '';
+        for (final message in messages.reversed) {
+          if (message.isImage) continue;
+          if (spoken.isEmpty && message.role == MessageRole.assistant) {
+            spoken = message.content;
+          } else if (heard.isEmpty && message.role == MessageRole.user) {
+            heard = message.content;
+          }
+          if (spoken.isNotEmpty && heard.isNotEmpty) break;
+        }
+        return SpeakerCharacter(
+          listening: _sessionOpen && _isRecording,
+          inSession: _sessionOpen,
+          spokenText: spoken,
+          heardText: heard,
+        );
+      },
     );
   }
 

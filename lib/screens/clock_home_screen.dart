@@ -310,7 +310,7 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
   Future<void> _openSettings() async {
     await _pushPage(
       SettingsScreen(
-        initialTab: 1,
+        initialTab: 0,
         onWakePhraseSaved:
             (phrase) =>
                 _wake.updatePhrase(phrase, resumeListening: !_voiceSession),
