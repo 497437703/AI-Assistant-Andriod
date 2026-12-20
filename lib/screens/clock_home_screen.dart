@@ -13,6 +13,7 @@ import 'package:ai_assistant/screens/chat_screen.dart';
 import 'package:ai_assistant/screens/home_screen.dart';
 import 'package:ai_assistant/screens/settings_screen.dart';
 import 'package:ai_assistant/services/agenda_store.dart';
+import 'package:ai_assistant/services/alarm_store.dart';
 import 'package:ai_assistant/services/wake_bus.dart';
 import 'package:ai_assistant/services/wake_word_service.dart';
 import 'package:ai_assistant/services/weather_client.dart';
@@ -53,18 +54,24 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
   Conversation? _conversation;
   Timer? _idleTimer;
   Timer? _weatherTimer;
+  Timer? _alarmTimer;
 
   final WakeBus _wakeBus = WakeBus();
   final WeatherClient _weatherClient = WeatherClient();
   final AgendaStore _agenda = AgendaStore();
+  final AlarmStore _alarmsStore = AlarmStore();
   late final WakeWordService _wake;
 
-  String _city = '上海';
+  /// Weather city only. Empty until the user picks one; not a timezone label.
+  String _city = '';
   WeatherNow? _weather;
   bool _weatherFailed = false;
   List<AgendaEvent> _events = const <AgendaEvent>[];
+  List<ClockAlarm> _alarms = const <ClockAlarm>[];
   List<HaDevice> _homeDevices = const <HaDevice>[];
   final HomeAssistantClient _homeClient = HomeAssistantClient();
+  bool _ringing = false;
+  String? _firedStamp;
 
   @override
   void initState() {
@@ -80,17 +87,16 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
     };
     WidgetsBinding.instance.addObserver(this);
     _applyClockChrome();
-    if (ClockHomeScreen.startBackgroundServices) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _bootstrap();
-      });
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_prepareClock());
+    });
   }
 
   @override
   void dispose() {
     _idleTimer?.cancel();
     _weatherTimer?.cancel();
+    _alarmTimer?.cancel();
     _wake.removeListener(_onWakeChanged);
     _wake.dispose();
     _wakeBus.dispose();
@@ -120,6 +126,13 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
     }());
   }
 
+  Future<void> _prepareClock() async {
+    await _loadAlarms();
+    if (mounted) setState(() {});
+    if (!ClockHomeScreen.startBackgroundServices) return;
+    await _bootstrap();
+  }
+
   Future<void> _bootstrap() async {
     await _loadCity();
     await _loadWeatherCache();
@@ -132,7 +145,109 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
       _refreshWeather();
       _refreshAgenda(requestPermission: false);
     });
+    _startAlarmWatch();
     await _wake.start();
+  }
+
+  Future<void> _loadAlarms() async {
+    final alarms = await _alarmsStore.load();
+    if (!mounted) return;
+    _alarms = alarms;
+  }
+
+  void _startAlarmWatch() {
+    _alarmTimer?.cancel();
+    _alarmTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      unawaited(_tickAlarms());
+    });
+    unawaited(_tickAlarms());
+  }
+
+  String _alarmStamp(ClockAlarm alarm, DateTime now) =>
+      '${alarm.id}-${now.year}-${now.month}-${now.day}-${alarm.hour}-${alarm.minute}';
+
+  Future<void> _tickAlarms() async {
+    if (!mounted || _ringing) return;
+    final now = DateTime.now();
+    for (final alarm in dueAlarms(_alarms, now)) {
+      final stamp = _alarmStamp(alarm, now);
+      if (stamp == _firedStamp) continue;
+      _firedStamp = stamp;
+      await _ring(alarm);
+      return;
+    }
+  }
+
+  Future<void> _ring(ClockAlarm alarm) async {
+    if (!mounted) return;
+    _ringing = true;
+    await _wake.pauseMic();
+    SystemSound.play(SystemSoundType.alert);
+    final sound = Timer.periodic(const Duration(seconds: 2), (_) {
+      SystemSound.play(SystemSoundType.alert);
+    });
+    try {
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) {
+          return Dialog(
+            backgroundColor: const Color(0xFF1A1E27),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(28, 28, 28, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      alarm.timeLabel,
+                      style: const TextStyle(
+                        fontFamily: 'NotoSansSC',
+                        color: Color(0xFFF4F1EA),
+                        fontSize: 64,
+                        height: 1,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      alarm.label.trim().isEmpty ? '闹钟' : alarm.label.trim(),
+                      style: const TextStyle(
+                        fontFamily: 'NotoSansSC',
+                        color: Color(0xFFB7BCC4),
+                        fontSize: 22,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    TextButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      child: const Text(
+                        '关闭',
+                        style: TextStyle(
+                          color: Color(0xFFE8EAED),
+                          fontSize: 20,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    } finally {
+      sound.cancel();
+      _ringing = false;
+      if (mounted) {
+        _wake.scheduleResume(isPlaying: () => AudioUtil.isPlaying);
+      }
+    }
   }
 
   Future<void> _loadCity() async {
@@ -152,6 +267,15 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
   }
 
   Future<void> _refreshWeather() async {
+    if (_city.trim().isEmpty) {
+      if (mounted) {
+        setState(() {
+          _weather = null;
+          _weatherFailed = false;
+        });
+      }
+      return;
+    }
     try {
       final now = await _weatherClient.fetch(_city);
       final prefs = await SharedPreferences.getInstance();
@@ -198,6 +322,7 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
       _applyClockChrome();
       if (ClockHomeScreen.startBackgroundServices) {
         _refreshAgenda(requestPermission: false);
+        unawaited(_tickAlarms());
       }
     }
   }
@@ -410,6 +535,21 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
                 ),
                 ListTile(
                   leading: const Icon(
+                    Icons.alarm,
+                    color: Color(0xFFE8EAED),
+                  ),
+                  title: const Text(
+                    '闹钟',
+                    style: TextStyle(color: Color(0xFFE8EAED), fontSize: 18),
+                  ),
+                  subtitle: const Text(
+                    '到点提醒，按平板本地时间',
+                    style: TextStyle(color: Color(0xFF9AA0A6)),
+                  ),
+                  onTap: () => Navigator.of(context).pop(_IdleAction.alarm),
+                ),
+                ListTile(
+                  leading: const Icon(
                     Icons.menu_book_outlined,
                     color: Color(0xFFE8EAED),
                   ),
@@ -441,6 +581,8 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
         await _editCity();
       case _IdleAction.agenda:
         await _showAgenda();
+      case _IdleAction.alarm:
+        await _showAlarms();
       case _IdleAction.tutor:
         await _openTutor();
     }
@@ -610,7 +752,7 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
     final city = await _askText(
       title: '天气城市',
       initial: _city,
-      help: '使用公开的 Open-Meteo，不需要定位。',
+      help: '时钟跟随平板的系统时间和时区。这里只用来查天气，不是时区。',
     );
     if (city == null || city.isEmpty || !mounted) return;
     setState(() {
@@ -786,6 +928,180 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
     await _refreshAgenda(requestPermission: false);
   }
 
+  Future<void> _showAlarms() async {
+    await _loadAlarms();
+    if (mounted) setState(() {});
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setLocal) {
+            return Dialog(
+              backgroundColor: const Color(0xFF1A1E27),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: 460,
+                  maxHeight: 520,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(24, 20, 24, 4),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '闹钟',
+                          style: TextStyle(
+                            color: Color(0xFFE8EAED),
+                            fontSize: 20,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '每天到点提醒。时间用这台平板的系统时钟。',
+                          style: TextStyle(
+                            color: Color(0xFF9AA0A6),
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Flexible(
+                      child:
+                          _alarms.isEmpty
+                              ? const Padding(
+                                padding: EdgeInsets.all(24),
+                                child: Text(
+                                  '还没有闹钟',
+                                  style: TextStyle(
+                                    color: Color(0xFFB7BCC4),
+                                    fontSize: 18,
+                                  ),
+                                ),
+                              )
+                              : ListView(
+                                shrinkWrap: true,
+                                children: [
+                                  for (final alarm in _alarms)
+                                    ListTile(
+                                      title: Text(
+                                        alarm.timeLabel,
+                                        style: const TextStyle(
+                                          color: Color(0xFFF4F1EA),
+                                          fontSize: 22,
+                                          fontFeatures: [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                      subtitle:
+                                          alarm.label.trim().isEmpty
+                                              ? null
+                                              : Text(
+                                                alarm.label,
+                                                style: const TextStyle(
+                                                  color: Color(0xFF9AA0A6),
+                                                ),
+                                              ),
+                                      leading: Switch(
+                                        value: alarm.enabled,
+                                        onChanged: (enabled) async {
+                                          await _alarmsStore.update(
+                                            alarm.copyWith(enabled: enabled),
+                                          );
+                                          await _loadAlarms();
+                                          if (mounted) setState(() {});
+                                          setLocal(() {});
+                                        },
+                                      ),
+                                      trailing: IconButton(
+                                        tooltip: '删除',
+                                        onPressed: () async {
+                                          await _alarmsStore.remove(alarm.id);
+                                          await _loadAlarms();
+                                          if (mounted) setState(() {});
+                                          setLocal(() {});
+                                        },
+                                        icon: const Icon(
+                                          Icons.close,
+                                          color: Color(0xFF9AA0A6),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TextButton(
+                            onPressed: () => Navigator.of(dialogContext).pop(),
+                            child: const Text(
+                              '关闭',
+                              style: TextStyle(color: Color(0xFF9AA0A6)),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () async {
+                              await _addAlarm();
+                              setLocal(() {});
+                            },
+                            child: const Text(
+                              '添加',
+                              style: TextStyle(color: Color(0xFFE8EAED)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _addAlarm() async {
+    final now = DateTime.now();
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(now),
+      helpText: '闹钟时间',
+      cancelText: '取消',
+      confirmText: '确定',
+    );
+    if (time == null || !mounted) return;
+    final label = await _askText(
+      title: '闹钟备注',
+      initial: '',
+      help: '可以留空。',
+    );
+    if (!mounted) return;
+    await _alarmsStore.add(
+      hour: time.hour,
+      minute: time.minute,
+      label: label ?? '',
+    );
+    await _loadAlarms();
+    if (mounted) setState(() {});
+  }
+
   String _hhmm(DateTime time) =>
       '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
 
@@ -854,9 +1170,9 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
             top: 8,
             right: 16,
             child: TextButton(
-              onPressed: _openTutor,
+              onPressed: _showAlarms,
               child: const Text(
-                '家教',
+                '闹钟',
                 style: TextStyle(
                   fontFamily: 'NotoSansSC',
                   color: Color(0xFFE8EAED),
@@ -927,8 +1243,10 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
     final weather = _weather;
     final temperature = weather == null ? '—°' : '${weather.temperatureC}°';
     final summary = weather?.summary ?? (_weatherFailed ? '天气暂时没有' : '天气稍后显示');
-    final place = weather?.place ?? _city;
+    final place = (weather?.place ?? _city).trim();
+    final weatherLine = place.isEmpty ? summary : '$summary  ·  $place';
     final shown = _events.take(3);
+    final nextAlarm = upcomingAlarm(_alarms, DateTime.now());
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -944,7 +1262,7 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
         ),
         const SizedBox(height: 8),
         Text(
-          '$summary  ·  $place',
+          weatherLine,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
@@ -987,6 +1305,27 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
                 ),
               ),
             ),
+        if (nextAlarm != null) ...[
+          const SizedBox(height: 22),
+          const Text(
+            '下次闹钟',
+            style: TextStyle(
+              fontFamily: 'NotoSansSC',
+              color: Color(0xFF8B919A),
+              fontSize: 16,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            nextAlarm.timeLabel,
+            style: const TextStyle(
+              fontFamily: 'NotoSansSC',
+              color: Color(0xFFF4F1EA),
+              fontSize: 22,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -1113,7 +1452,7 @@ class _ClockHomeScreenState extends State<ClockHomeScreen>
   }
 }
 
-enum _IdleAction { settings, conversations, city, agenda, tutor }
+enum _IdleAction { settings, conversations, city, agenda, alarm, tutor }
 
 class _LiveClock extends StatefulWidget {
   const _LiveClock({required this.compact});
@@ -1133,6 +1472,7 @@ class _LiveClockState extends State<_LiveClock> {
   @override
   void initState() {
     super.initState();
+    // Device local wall clock. Not a hardcoded city timezone.
     _now = DateTime.now();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
