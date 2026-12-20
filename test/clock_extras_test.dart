@@ -179,4 +179,10 @@ void main() {
       const KnowledgeDoc(id: '1', title: '生物', body: '光合作用把光变成养分。'),
     ]), isEmpty);
   });
+
+  test('DateTime.now is the device local wall clock', () {
+    final now = DateTime.now();
+    expect(now.isUtc, isFalse);
+    expect(now.timeZoneOffset, DateTime.now().timeZoneOffset);
+  });
 }

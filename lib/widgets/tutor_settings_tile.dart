@@ -105,7 +105,7 @@ class _TutorSettingsTileState extends State<TutorSettingsTile> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('时钟上的「家教」现在会打开：${target.label}'),
+          Text('现在会打开：${target.label}'),
           const SizedBox(height: 8),
           DropdownButton<String>(
             value: _preference,

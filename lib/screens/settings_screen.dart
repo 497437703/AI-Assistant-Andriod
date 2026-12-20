@@ -223,7 +223,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             _buildCard(
               title: '家教',
               subtitle:
-                  '时钟上的「家教」优先打开已有的 Dify（知识库工作流）或小智。两边都没有时，用本机知识文档，只摘录原文，不另接模型。',
+                  '在这里选择知识来源。优先打开已有的 Dify（知识库工作流）或小智。两边都没有时，用本机知识文档，只摘录原文，不另接模型。',
               child: const TutorSettingsTile(),
             ),
             _buildCard(
